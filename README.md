@@ -122,8 +122,12 @@ Install this version once the way you do now: `./quiet run` from a computer on t
 
 To send a build to every TV:
 
-1. Raise `versionCode` in `app/build.gradle.kts`. TVs ignore a release whose code is not higher. Use a minor version for a new feature, a patch for a small change, and a major version for a breaking change.
-2. Commit that change, then from `code/tv`:
+1. Raise `versionName` and `versionCode` in `app/build.gradle.kts`. TVs ignore a release whose code is not higher. Use a minor version for a new feature, a patch for a small change, and a major version for a breaking change.
+2. Commit that change and push it to `main`.
+
+That push builds Quiet, tags `v` plus the version name (for example `v1.15.0`), and publishes the release. A later push that leaves the version unchanged still builds, and leaves the existing release in place. If the version name is new but `versionCode` is not higher than the current release, the publish step fails.
+
+From this computer, the same upload is:
 
 ```sh
 ./quiet publish

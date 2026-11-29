@@ -122,3 +122,4 @@ python3 -m unittest tests.test_tvtool
 
 The clock and wallpaper timing use [Inter](https://rsms.me/inter/), under the SIL Open Font License. The license is in `third_party/inter/LICENSE.txt`.
 # quiet-tv
+# quiet-tv

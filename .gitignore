@@ -1,0 +1,13 @@
+.gradle/
+build/
+local.properties
+__pycache__/
+*.pyc
+*.iml
+.idea/
+captures/
+.cxx/
+*.log
+backups/*
+!backups/.gitkeep
+.DS_Store

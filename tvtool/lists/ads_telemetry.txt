@@ -1,0 +1,31 @@
+# Curated ad, telemetry, and retail-demo packages.
+# The tool offers these as one batch. It still asks before disabling them.
+# Anything a person might open on purpose belongs in ask_first.txt instead.
+# name | what it is
+
+com.google.android.tvrecommendations | Sponsored recommendation rows for the stock Android TV home screen.
+com.google.android.feedback | Crash and feedback reports sent to Google.
+com.google.android.partnersetup | Partner provisioning and promo setup.
+com.google.android.onetimeinitializer | One-time setup telemetry.
+com.google.android.tv.bugreportsender | Automatic bug reports from the TV.
+com.android.tv.feedbackconsent | Feedback-reporting consent helper.
+
+com.tcl.partnercustomizer | TCL partner promotions injected into the system.
+com.tcl.bi | TCL business-intelligence telemetry.
+com.tcl.recommend | TCL recommendation feed.
+com.tcl.waterfall.overseas | TCL promotional content feed.
+com.tcl.dashboard | TCL promotional dashboard.
+com.tcl.bootadservice | TCL ads during startup.
+com.tcl.ads | TCL advertising service.
+
+com.jamdeo.tv.policy | Hisense / Jamdeo telemetry policy service.
+com.miui.tv.analytics | Xiaomi TV analytics.
+com.xiaomi.mitv.analytics | Xiaomi TV analytics.
+com.xiaomi.analytics | Xiaomi analytics.
+com.nvidia.shield.remotediagnostic | NVIDIA remote diagnostic telemetry.
+com.nvidia.stats | NVIDIA statistics uploader.
+
+com.sony.dtv.retaildemo | Sony store-demo mode.
+com.nvidia.retaildemo | NVIDIA store-demo mode.
+com.tcl.retaildemo | TCL store-demo mode.
+com.android.tv.retaildemo | Android TV store-demo mode.

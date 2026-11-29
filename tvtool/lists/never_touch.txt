@@ -1,0 +1,53 @@
+# Packages the debloat tool will never disable, even if they also appear
+# on another list. One package name per line.
+
+android
+com.android.systemui
+com.android.settings
+com.android.tv.settings
+com.android.providers.settings
+com.android.providers.media
+com.android.providers.media.module
+com.android.providers.downloads
+com.android.providers.downloads.ui
+com.android.providers.tv
+com.android.bluetooth
+com.android.shell
+com.android.vending
+com.google.android.gms
+com.google.android.gsf
+com.google.android.gsf.login
+com.android.location.fused
+com.android.networkstack
+com.android.networkstack.tethering
+com.google.android.networkstack
+com.google.android.networkstack.tethering
+com.android.captiveportallogin
+com.android.packageinstaller
+com.google.android.packageinstaller
+com.android.permissioncontroller
+com.google.android.permissioncontroller
+com.android.webview
+com.google.android.webview
+com.google.android.tts
+com.google.android.marvin.talkback
+com.google.android.tv.remote.service
+com.android.keychain
+com.android.certinstaller
+com.android.externalstorage
+com.android.vpndialogs
+com.android.proxyhandler
+
+# TCL traps: these names look like junk and are not.
+# suspension is the Inputs menu. ttvs is system update. tv / tvinput are HDMI.
+com.tcl.suspension
+com.tcl.ttvs
+com.tcl.tv
+com.tcl.tvinput
+com.tcl.providers.config
+com.tcl.initsetup
+com.tcl.tcl_bt_rcu_service
+com.tcl.autopair
+
+# Our home screen.
+tv.quiet.home

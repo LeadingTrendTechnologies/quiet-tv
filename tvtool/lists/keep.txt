@@ -1,0 +1,40 @@
+# Apps and features to leave enabled. This wins over every other list.
+# One package name per line. A package that is not installed is ignored.
+
+# YouTube
+com.google.android.youtube.tv | YouTube on Google TV
+com.google.android.youtube | YouTube, phone build, if that is what is installed
+
+# YouTube TV
+com.google.android.apps.youtube.unplugged | YouTube TV
+com.google.android.youtube.tvunplugged | YouTube TV, alternate TV package
+
+# Netflix, Prime Video, Disney+, Hulu
+com.netflix.ninja | Netflix
+com.amazon.amazonvideo.livingroom | Prime Video
+com.disney.disneyplus | Disney+
+com.hulu.livingroomplus | Hulu
+com.hulu.plus | Hulu, older package
+
+# Apple TV
+com.apple.atve.androidtv.appletv | Apple TV app
+com.apple.atve.android.appletv | Apple TV app, alternate package
+com.apple.atve.sony.appletv | Apple TV app on some Sony sets
+
+# HBO / Max
+com.wbd.hbomax | HBO Max on Android TV
+com.wbd.stream | Max, the other Warner package some TVs have
+com.hbo.hbonow | HBO Now, older package
+com.hbo.android.app | HBO, older package
+
+# Peacock and Twitch
+com.peacocktv.peacockandroid | Peacock
+com.peacocktv.android | Peacock, alternate package
+tv.twitch.android.app | Twitch
+
+# Casting from a phone
+com.google.android.apps.mediashell | Built-in Chromecast
+
+# Ambient mode, the photos that play when the TV is idle
+com.google.android.apps.tv.dreamx | Ambient mode
+com.google.android.backdrop | Backdrop photos for ambient mode

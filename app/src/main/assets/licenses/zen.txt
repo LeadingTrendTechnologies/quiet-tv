@@ -1,0 +1,3 @@
+The idle songs in assets/ambient/song-01.m4a through song-10.m4a were generated for Quiet.
+Each one is an original synthesized song, with a melody, chords, and a bass line.
+They are not third-party recordings. No attribution is required.

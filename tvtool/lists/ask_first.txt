@@ -1,0 +1,26 @@
+# Apps and features a person might actually use.
+# Shown as a checklist. Nothing here is disabled unless you pick it.
+# The stock home screen is here on purpose: Google TV often ignores a new
+# launcher until the old one is disabled, and disabling it first can leave a black screen.
+# name | what it is
+
+com.google.android.apps.tv.launcherx | Google TV home screen. This is where the sponsored rows live. Disable it only after Quiet is open and you have seen it. With no other launcher, the TV boots to a blank screen.
+com.google.android.tvlauncher | Older Android TV home screen. Same warning as Google TV's launcher.
+com.google.android.tungsten.setupwraith | Setup wizard. It can take the home screen back after a reboot. Disabling it also makes a factory reset harder. Leave it unless Quiet does not stay as the home screen.
+com.google.android.katniss | Google Assistant and voice search on the remote.
+com.google.android.videos | Google TV movies and shows app.
+com.google.android.youtube.tvmusic | YouTube Music. YouTube itself is kept.
+com.google.android.play.games | Play Games.
+com.spotify.tv.android | Spotify.
+com.google.android.syncadapters.calendar | Calendar sync.
+com.android.chrome | Chrome.
+com.tcl.tv.tclhome | TCL's own content home.
+com.tcl.usercenter | TCL account center.
+com.tcl.messagebox | TCL message popups.
+com.tcl.notereminder | TCL reminders.
+com.tcl.tv.smartappupgrader | TCL app-update prompts.
+com.tcl.guard | TCL optimizer. It nags, and some people still use it.
+com.sony.dtv.sonyselect | Sony Select promotional store.
+com.sony.dtv.bravialibrary | Sony media library.
+com.mitv.tvhome | Xiaomi PatchWall, an ad-heavy home screen.
+com.xiaomi.mitv.smartshare | Xiaomi screen sharing.

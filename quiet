@@ -1,0 +1,4 @@
+#!/bin/sh
+# Run from the repo root, on a computer that is on the same Wi-Fi as the TV.
+cd "$(dirname "$0")"
+exec python3 -m tvtool "$@"

@@ -1,0 +1,35 @@
+The home-screen clips in assets/backdrops are silent 30-second excerpts of
+videos from Pexels. The Pexels License allows them to be modified and bundled
+in an app. Attribution is not required. Sources:
+
+coast.mp4
+  Foggy coastline in Turkey
+  Ertugrul Muyesseroglu
+  https://www.pexels.com/video/aerial-view-of-foggy-coastline-in-turkey-29443183/
+
+desert.mp4
+  Desert dunes and a lake
+  Serg Alesenko
+  https://www.pexels.com/video/a-sand-dune-and-water-in-the-middle-of-the-desert-16442971/
+
+alpine.mp4
+  Lake Annecy and mountains
+  Viktoriia Haismann
+  https://www.pexels.com/video/tranquil-lake-annecy-scenic-aerial-view-32619959/
+
+redwood.mp4
+  Foggy forest
+  Rhys Abel
+  https://www.pexels.com/video/aerial-footage-of-foggy-forest-6343647/
+
+tide.mp4
+  Foggy cliffs and ocean
+  ArtHouse Studio
+  https://www.pexels.com/video/drone-footage-of-a-mountain-and-sea-8150382/
+
+snow.mp4
+  Snowy mountain peaks at sunrise
+  K
+  https://www.pexels.com/video/aerial-view-of-snowy-mountain-peaks-at-sunrise-28891506/
+
+License: https://www.pexels.com/license/

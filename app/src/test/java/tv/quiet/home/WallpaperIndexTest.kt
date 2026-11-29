@@ -86,6 +86,14 @@ class WallpaperIndexTest {
     }
 
     @Test
+    fun ambientSongsKeepsMusicFilesOnly() {
+        assertEquals(
+            listOf("a.mp3", "b.ogg", "song-01.m4a"),
+            ambientSongs(arrayOf("zen.txt", "a.mp3", "note.md", "b.ogg", "song-01.m4a")),
+        )
+    }
+
+    @Test
     fun randomOtherIndexSkipsTheCurrent() {
         val count = 6
         for (current in 0 until count) {

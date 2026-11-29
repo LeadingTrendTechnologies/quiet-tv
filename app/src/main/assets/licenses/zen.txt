@@ -1,3 +1,29 @@
-The idle songs in assets/ambient/song-01.m4a through song-10.m4a were generated for Quiet.
-Each one is an original synthesized song, with a melody, chords, and a bass line.
-They are not third-party recordings. No attribution is required.
+Idle music in assets/ambient.
+
+The six tracks added as MP3 files came from Uppbeat. Their titles and artists:
+
+- Chance Of Rain, Albert Behar
+- Chanson, Arnito
+- Li River, Zimpzon
+- Modinha, Dan Costa
+- Nocturnal Gardens, Dan Barracuda
+- Piece By Piece, Northwestern
+
+Fourteen more tracks are in the same quiet range: lounge, bossa nova, late-night jazz, acoustic guitar, and a few eastern instrumentals.
+
+- A Very Brady Special by Kevin MacLeod (incompetech.com)
+- Backbay Lounge by Kevin MacLeod (incompetech.com)
+- Bossa Antigua by Kevin MacLeod (incompetech.com)
+- BossaBossa by Kevin MacLeod (incompetech.com)
+- Pleasant Porridge by Kevin MacLeod (incompetech.com)
+- Daybreak by Kevin MacLeod (incompetech.com)
+- Ishikari Lore by Kevin MacLeod (incompetech.com)
+- Just As Soon by Kevin MacLeod (incompetech.com)
+- Late Night Radio by Kevin MacLeod (incompetech.com)
+- Night in Venice by Kevin MacLeod (incompetech.com)
+- On Hold for You by Kevin MacLeod (incompetech.com)
+- Shenyang by Kevin MacLeod (incompetech.com)
+- Ultralounge by Kevin MacLeod (incompetech.com)
+- When The Wind Blows by Kevin MacLeod (incompetech.com)
+Licensed under Creative Commons Attribution 4.0
+https://creativecommons.org/licenses/by/4.0/

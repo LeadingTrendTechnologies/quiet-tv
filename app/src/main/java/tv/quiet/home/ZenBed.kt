@@ -39,11 +39,15 @@ fun ZenBed(playing: Boolean) {
     DisposableEffect(players) {
         onDispose { players.forEach { it.release() } }
     }
-    val opening = remember { randomOtherIndex(-1, AMBIENT_SONGS.size, Random.nextInt()) }
-    val bed = remember(opening) { ZenBedState(opening) }
+    val songs = remember { ambientSongs(context.assets.list("ambient")) }
+    val opening = remember(songs) {
+        if (songs.isEmpty()) -1 else randomOtherIndex(-1, songs.size, Random.nextInt())
+    }
+    val bed = remember(opening, songs) { ZenBedState(opening, songs) }
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(opening) {
-        players[0].startSong(AMBIENT_SONGS[opening], play = false)
+        if (opening < 0) return@LaunchedEffect
+        players[0].startSong(songs[opening], play = false)
         ready = true
     }
     val master = remember { Animatable(0f) }
@@ -88,7 +92,7 @@ fun ZenBed(playing: Boolean) {
     }
 }
 
-private class ZenBedState(opening: Int) {
+private class ZenBedState(opening: Int, private val songs: List<String>) {
     private val songOf = intArrayOf(opening, -1)
     private var active = 0
     private var crossfading = false
@@ -136,10 +140,10 @@ private class ZenBedState(opening: Int) {
 
     private fun begin(players: List<Player>) {
         val nextSlot = 1 - active
-        val nextSong = randomOtherIndex(songOf[active], AMBIENT_SONGS.size, Random.nextInt())
+        val nextSong = randomOtherIndex(songOf[active], songs.size, Random.nextInt())
         val incoming = players[nextSlot]
         incoming.holdFocus(false)
-        incoming.startSong(AMBIENT_SONGS[nextSong], play = true)
+        incoming.startSong(songs[nextSong], play = true)
         songOf[nextSlot] = nextSong
         crossfading = true
     }
@@ -147,10 +151,10 @@ private class ZenBedState(opening: Int) {
     private fun restartIncoming(players: List<Player>) {
         val nextSlot = 1 - active
         val failed = songOf[nextSlot]
-        val nextSong = randomOtherIndex(failed, AMBIENT_SONGS.size, Random.nextInt())
+        val nextSong = randomOtherIndex(failed, songs.size, Random.nextInt())
         val incoming = players[nextSlot]
         incoming.holdFocus(false)
-        incoming.startSong(AMBIENT_SONGS[nextSong], play = true)
+        incoming.startSong(songs[nextSong], play = true)
         songOf[nextSlot] = nextSong
     }
 

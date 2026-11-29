@@ -36,7 +36,15 @@ fun backdropClip(wallpaperFile: String): String {
     return "$stem.mp4"
 }
 
-internal val AMBIENT_SONGS: List<String> = (1..10).map { "song-%02d.m4a".format(it) }
+/** Audio files in assets/ambient. The generated tone beds are not part of this list. */
+internal fun ambientSongs(names: Array<String>?): List<String> {
+    return names.orEmpty()
+        .filter { name ->
+            val lower = name.lowercase()
+            lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".ogg")
+        }
+        .sorted()
+}
 
 /**
  * An index in `0 until count`, never [current] when another choice exists.

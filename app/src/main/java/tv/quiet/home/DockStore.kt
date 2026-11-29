@@ -105,6 +105,12 @@ class DockStore(context: Context) {
         prefs.edit().putString(KEY_LG_HOST, host?.trim().orEmpty()).apply()
     }
 
+    fun updatePromptDeclined(): Long = prefs.getLong(KEY_UPDATE_DECLINED, 0L)
+
+    fun setUpdatePromptDeclined(versionCode: Long) {
+        prefs.edit().putLong(KEY_UPDATE_DECLINED, versionCode).apply()
+    }
+
     companion object {
         const val DEFAULT_INTERVAL = 8
         private const val KEY_DOCK = "dock"
@@ -119,5 +125,6 @@ class DockStore(context: Context) {
         private const val KEY_LG_KEY = "lg_client_key"
         private const val KEY_LG_HOST = "lg_host"
         private const val KEY_IDLE = "idle_ms"
+        private const val KEY_UPDATE_DECLINED = "update_declined"
     }
 }

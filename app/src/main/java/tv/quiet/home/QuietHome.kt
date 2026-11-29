@@ -100,6 +100,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -164,6 +165,9 @@ fun QuietHome() {
     var focusSearch by remember { mutableStateOf(false) }
     var voiceBusy by remember { mutableStateOf(false) }
     var pendingSpeech by remember { mutableStateOf<String?>(null) }
+    var pendingUpdate by remember { mutableStateOf<DownloadedUpdate?>(null) }
+    var askInstallPermission by remember { mutableStateOf(false) }
+    var updateAttempt by remember { mutableIntStateOf(0) }
     val ambientFocus = remember { FocusRequester() }
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -452,6 +456,33 @@ fun QuietHome() {
         movingPackage == null &&
         idleDelay != null
 
+    val homeClear = homeIsClear(
+        homeStarted = homeStarted,
+        onHomeShelf = shelf == Shelf.Home,
+        libraryOpen = showLibrary,
+        sportsOpen = showSports,
+        inputsOpen = showInputs,
+        channelsOpen = showChannels,
+        stationsOpen = showStations,
+        idlePickerOpen = showIdle,
+        playing = playingUrl != null,
+        movingDock = movingPackage != null,
+    )
+    val updateClear = canApplyUpdate(
+        homeStarted = homeStarted,
+        onHomeShelf = shelf == Shelf.Home,
+        libraryOpen = showLibrary,
+        sportsOpen = showSports,
+        inputsOpen = showInputs,
+        channelsOpen = showChannels,
+        stationsOpen = showStations,
+        idlePickerOpen = showIdle,
+        playing = playingUrl != null,
+        movingDock = movingPackage != null,
+        clockOnly = !chromeVisible,
+        idleEnabled = idleDelay != null,
+    )
+
     LaunchedEffect(idleEligible, interaction, idleDelay) {
         val wait = idleDelay
         if (!idleEligible || wait == null) {
@@ -461,6 +492,67 @@ fun QuietHome() {
         chromeVisible = true
         delay(wait)
         chromeVisible = false
+    }
+
+    LaunchedEffect(homeStarted) {
+        if (!homeStarted) return@LaunchedEffect
+        delay(UPDATE_FIRST_CHECK_DELAY_MS)
+        while (true) {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    checkForUpdate(context)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    UpdateCheck.Failed
+                }
+            }
+            when (result) {
+                is UpdateCheck.Ready -> pendingUpdate = result.update
+                UpdateCheck.Current -> pendingUpdate = null
+                UpdateCheck.Failed -> Unit
+            }
+            delay(UPDATE_CHECK_INTERVAL_MS)
+        }
+    }
+
+    LaunchedEffect(pendingUpdate, homeClear, chromeVisible) {
+        val ready = pendingUpdate
+        if (ready == null || !homeClear) {
+            askInstallPermission = false
+            return@LaunchedEffect
+        }
+        if (!chromeVisible) return@LaunchedEffect
+        delay(UPDATE_PROMPT_DELAY_MS)
+        if (canInstallUpdates(context)) {
+            askInstallPermission = false
+            return@LaunchedEffect
+        }
+        askInstallPermission = store.updatePromptDeclined() != ready.version.versionCode
+    }
+
+    LaunchedEffect(pendingUpdate, updateClear, updateAttempt) {
+        val ready = pendingUpdate ?: return@LaunchedEffect
+        if (!updateClear) return@LaunchedEffect
+        delay(UPDATE_APPLY_DELAY_MS)
+        if (!canInstallUpdates(context)) return@LaunchedEffect
+        askInstallPermission = false
+        val committed = withContext(Dispatchers.IO) {
+            try {
+                commitSelfUpdate(context, ready.file)
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+        }
+        if (committed) {
+            pendingUpdate = null
+        } else {
+            delay(60_000)
+            updateAttempt++
+        }
     }
 
     fun noteInteraction() {
@@ -519,8 +611,14 @@ fun QuietHome() {
         commitSpeech(raw, loaded)
     }
 
+    val showUpdatePrompt = askInstallPermission && chromeVisible && homeClear
+
     BackHandler(enabled = true) {
         when {
+            showUpdatePrompt -> {
+                askInstallPermission = false
+                pendingUpdate?.let { store.setUpdatePromptDeclined(it.version.versionCode) }
+            }
             !chromeVisible -> noteInteraction()
             playingUrl != null -> playingUrl = null
             showStations -> showStations = false
@@ -587,7 +685,7 @@ fun QuietHome() {
         ShelfTabs(
             selected = shelf,
             focusRequester = tabFocus,
-            focusEnabled = !showLibrary && chromeVisible,
+            focusEnabled = !showLibrary && chromeVisible && !showUpdatePrompt,
             onSelected = { shelf = it },
             onOpenApps = { showLibrary = true },
             onLeaveToDock = { tabsFocused = false },
@@ -621,9 +719,9 @@ fun QuietHome() {
             dock = dock,
             apps = apps.orEmpty(),
             showHint = dock.isNotEmpty() && !launchedOnce && !showLibrary && shelf == Shelf.Home,
-            takeFocus = chromeVisible && !showLibrary && !showInputs && !showChannels && !showStations && playingUrl == null && shelf == Shelf.Home && !tabsFocused,
+            takeFocus = chromeVisible && !showLibrary && !showInputs && !showChannels && !showStations && playingUrl == null && shelf == Shelf.Home && !tabsFocused && !showUpdatePrompt,
             movingPackage = movingPackage,
-            focusEnabled = !showLibrary && chromeVisible,
+            focusEnabled = !showLibrary && chromeVisible && !showUpdatePrompt,
             onOpenLibrary = { showLibrary = true },
             onLaunch = { pkg, label ->
                 try {
@@ -817,6 +915,20 @@ fun QuietHome() {
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 92.dp, end = 48.dp),
+            )
+        }
+        if (showUpdatePrompt) {
+            UpdateAllow(
+                onAllow = {
+                    try {
+                        context.startActivity(installPermissionIntent(context))
+                    } catch (_: ActivityNotFoundException) {
+                        notice = context.getString(R.string.update_allow_failed)
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 156.dp),
             )
         }
         if (!chromeVisible) {
@@ -1380,6 +1492,44 @@ internal fun TextShadow(
             ),
         ),
     )
+}
+
+@Composable
+private fun UpdateAllow(onAllow: () -> Unit, modifier: Modifier = Modifier) {
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color.Black.copy(alpha = 0.55f))
+            .border(
+                width = if (focused) 2.dp else 0.dp,
+                color = Ink,
+                shape = RoundedCornerShape(999.dp),
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusRequester(focus)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                val select = event.key == Key.DirectionCenter ||
+                    event.key == Key.Enter ||
+                    event.key == Key.NumPadEnter
+                if (!select || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (event.nativeKeyEvent.repeatCount != 0) return@onPreviewKeyEvent true
+                onAllow()
+                true
+            }
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+    ) {
+        androidx.compose.foundation.text.BasicText(
+            text = stringResource(R.string.update_allow),
+            style = TextStyle(color = Ink, fontFamily = Inter, fontSize = 16.sp),
+        )
+    }
+    LaunchedEffect(Unit) {
+        delay(60)
+        runCatching { focus.requestFocus() }
+    }
 }
 
 @Composable

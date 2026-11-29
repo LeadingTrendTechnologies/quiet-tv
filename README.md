@@ -4,7 +4,7 @@ A small home screen for a Google TV you own, and a backup tool that turns off ma
 
 Quiet is a clock, a rotating nature photograph, and a dock. The dock stays empty until you pick the apps. Nothing on the television is removed. Every package this tool turns off can be turned back on.
 
-Version 1.0.0. Everything for the TV lives in `code/tv`. Run the commands below from that directory.
+Version 1.15.0. Everything for the TV lives in `code/tv`. Run the commands below from that directory.
 
 ![Quiet, a clock and a dock over an alpine lake. This is a design preview, not a photograph of a TV.](design/home-preview.png)
 
@@ -113,6 +113,25 @@ cp app/build/outputs/apk/release/app-release.apk dist/quiet-home.apk
 ```
 
 `signing/quiet-home.keystore` (password `quiet-home`, alias `quiet`) exists so a later build can install over this one. It is a throwaway sideload key. Do not use it for anything else.
+
+## Updates
+
+A TV on another Wi-Fi installs a newer Quiet by itself once this build is already on it. Saving a file does not push anything. You publish a release, and the TV downloads it over the internet.
+
+Install this version once the way you do now: `./quiet run` from a computer on that TV's Wi-Fi, or sideload `dist/quiet-home.apk`. The first time an update is waiting, the home screen can ask you to press OK so Quiet is allowed to install updates. That switch is once per TV. After it is on, a later release installs while the clock is up and nothing is playing. Android 12 and newer do that without another button. Older TVs show the system "Update Quiet?" screen; press OK on the remote. The dock and other settings stay, because the new APK is signed with the same key.
+
+To send a build to every TV:
+
+1. Raise `versionCode` in `app/build.gradle.kts`. TVs ignore a release whose code is not higher. Use a minor version for a new feature, a patch for a small change, and a major version for a breaking change.
+2. Commit that change, then from `code/tv`:
+
+```sh
+./quiet publish
+```
+
+Install the GitHub CLI once if that command says it is missing: `brew install gh`, then `gh auth login`.
+
+The release puts `version.json` and `quiet-home.apk` at `https://github.com/LeadingTrendTechnologies/quiet-tv/releases/latest/download/`. Quiet checks that address when the home screen opens, then about once a day while it stays open.
 
 Python checks, with no TV required:
 

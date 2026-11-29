@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,6 +16,7 @@ from tvtool.catalog import HARD_NEVER, Catalog, Described, classify, is_protecte
 from tvtool.debloat import chunks, disable_packages, parse_selection
 from tvtool.discover import is_private_ip, port_open, scan_targets
 from tvtool.flow import Session, blocker_for_home, without_launchers
+from tvtool.publish import read_app_version, render_version_json
 from tvtool.restore import assert_restore_is_safe, render_restore_script
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -298,6 +300,31 @@ class SessionRestoreTests(unittest.TestCase):
         assert_restore_is_safe(script)
         self.assertIn("pm enable --user 0 com.example.launcher", script)
         self.assertNotIn("uninstall", script)
+
+
+class PublishTests(unittest.TestCase):
+    def test_version_json_matches_the_gradle_fields(self):
+        code, name = read_app_version(
+            """
+            versionCode = 37
+            versionName = "1.15.0"
+            """
+        )
+        self.assertEqual((37, "1.15.0"), (code, name))
+        body = json.loads(render_version_json(code, name))
+        self.assertEqual(body, {"versionCode": 37, "versionName": "1.15.0"})
+
+    def test_real_gradle_file_has_a_version(self):
+        text = (ROOT / "app" / "build.gradle.kts").read_text(encoding="utf-8")
+        code, name = read_app_version(text)
+        self.assertGreater(code, 0)
+        self.assertTrue(name)
+
+    def test_missing_version_is_rejected(self):
+        with self.assertRaises(ValueError):
+            read_app_version("versionName = \"1.15.0\"")
+        with self.assertRaises(ValueError):
+            render_version_json(0, "1.15.0")
 
 
 if __name__ == "__main__":

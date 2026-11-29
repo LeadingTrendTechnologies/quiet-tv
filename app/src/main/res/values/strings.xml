@@ -62,4 +62,6 @@
     <string name="empty_dock">Nothing pinned yet</string>
     <string name="all_apps">Apps</string>
     <string name="pinned">Pinned</string>
+    <string name="update_allow">Press OK to allow Quiet to install updates</string>
+    <string name="update_allow_failed">Couldn\'t open the install permission screen.</string>
 </resources>

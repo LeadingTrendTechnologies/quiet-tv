@@ -10,6 +10,7 @@ from tvtool import __version__
 from tvtool.adb import AdbError, connect, find_adb, pair
 from tvtool.discover import discover, local_ipv4
 from tvtool.flow import run
+from tvtool.publish import publish
 from tvtool.restore import load_changes
 
 
@@ -38,6 +39,11 @@ def main(argv: list[str] | None = None) -> int:
     restore_cmd = sub.add_parser("restore", help="Run the restore script from a backup folder")
     restore_cmd.add_argument("backup", type=Path)
 
+    sub.add_parser(
+        "publish",
+        help="Build the release APK and upload it so other TVs can install it",
+    )
+
     args = parser.parse_args(argv)
     try:
         if args.command == "discover":
@@ -57,6 +63,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "restore":
             return _restore(args.backup)
+        if args.command == "publish":
+            publish()
+            return 0
     except (AdbError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

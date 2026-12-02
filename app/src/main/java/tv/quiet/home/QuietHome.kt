@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -123,7 +124,7 @@ private val DockTileHeight = 92.dp
 private enum class Shelf { Home, Apps }
 
 @Composable
-fun QuietHome() {
+fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent) {
     val context = LocalContext.current
     val store = remember { DockStore(context) }
     var dock by remember { mutableStateOf(withChannelsTile(store.dock())) }
@@ -139,6 +140,7 @@ fun QuietHome() {
     var notice by remember { mutableStateOf<String?>(null) }
     var launchedOnce by remember { mutableStateOf(store.hasLaunchedAnApp()) }
     var movingPackage by remember { mutableStateOf<String?>(null) }
+    var dockEditing by remember { mutableStateOf(false) }
     var dockSnapshot by remember { mutableStateOf<List<String>?>(null) }
     var photoAccount by remember { mutableStateOf(store.photoAccount()) }
     var photoFiles by remember { mutableStateOf<List<File>>(emptyList()) }
@@ -296,9 +298,11 @@ fun QuietHome() {
         }
         if (missing.isNotEmpty()) askWifi.launch(missing.toTypedArray())
     }
-    LaunchedEffect(showInputs) {
-        if (!showInputs) return@LaunchedEffect
-        tvSources = withContext(Dispatchers.IO) { loadTvSources(context) }
+    LaunchedEffect(homeStarted, showInputs) {
+        if (!homeStarted && !showInputs) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) { loadTvSources(context) }
+        tvSources = loaded
+        if (loaded.isEmpty()) showInputs = false
     }
     LaunchedEffect(showLibrary, showSports) {
         if (showLibrary || showSports) {
@@ -414,19 +418,38 @@ fun QuietHome() {
         channelsBusy = true
         showChannels = false
         showInputs = false
+        val opening = context.getString(R.string.channels_opening)
+        val allow = context.getString(R.string.channels_allow)
+        notice = opening
         scope.launch {
             try {
+                val here = withContext(Dispatchers.IO) {
+                    runCatching { connectedGear(context) }.getOrDefault(ConnectedGear.Absent)
+                }
+                if (here.lg && store.lgClientKey().isNullOrBlank()) notice = allow
+                val inputId = withContext(Dispatchers.IO) {
+                    runCatching { broadcastInputId(context) }.getOrNull()
+                }
+                if (inputId != null) {
+                    try {
+                        openTvInput(context, inputId)
+                        return@launch
+                    } catch (_: ActivityNotFoundException) {
+                    }
+                }
+                if (here.lg && withContext(Dispatchers.IO) { switchLgToAntenna(context, store) }) return@launch
                 val stations = withContext(Dispatchers.IO) {
                     loadLocalStations(context, System.currentTimeMillis())
                 }
                 if (stations.isNotEmpty()) {
                     localStations = stations
                     showStations = true
-                } else if (!withContext(Dispatchers.IO) { switchLgToAntenna(context, store) }) {
+                } else {
                     openChosenChannels()
                 }
             } finally {
                 channelsBusy = false
+                if (notice == opening || notice == allow) notice = null
             }
         }
     }
@@ -443,6 +466,23 @@ fun QuietHome() {
         ) {
             notice = null
         }
+    }
+
+    fun returnToHome() {
+        closeLibrary()
+        showSports = false
+        showInputs = false
+        showChannels = false
+        showStations = false
+        playingUrl = null
+        if (movingPackage != null) cancelDockMove()
+        tabsFocused = false
+        shelf = Shelf.Home
+    }
+
+    LaunchedEffect(homeArrivals) {
+        if (homeArrivals == 0) return@LaunchedEffect
+        returnToHome()
     }
 
     val idleEligible = homeStarted &&
@@ -492,6 +532,13 @@ fun QuietHome() {
         chromeVisible = true
         delay(wait)
         chromeVisible = false
+    }
+
+    LaunchedEffect(gear.lg, gear.sonos) {
+        if (!gear.lg || !gear.sonos) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            runCatching { routeLgSoundToSonos(context, store) }
+        }
     }
 
     LaunchedEffect(homeStarted) {
@@ -644,6 +691,7 @@ fun QuietHome() {
             .fillMaxSize()
             .background(Color.Black)
             .onPreviewKeyEvent { event ->
+                if (isVolumeKey(event)) return@onPreviewKeyEvent false
                 if (isMicKey(event)) {
                     if (event.type == KeyEventType.KeyDown &&
                         event.nativeKeyEvent.repeatCount == 0
@@ -685,14 +733,22 @@ fun QuietHome() {
         ShelfTabs(
             selected = shelf,
             focusRequester = tabFocus,
-            focusEnabled = !showLibrary && chromeVisible && !showUpdatePrompt,
+            focusEnabled = !showLibrary && chromeVisible && !showUpdatePrompt && !dockEditing,
             onSelected = { shelf = it },
             onOpenApps = { showLibrary = true },
             onLeaveToDock = { tabsFocused = false },
             wifiLabel = wifiLabel,
+            showInput = !tvSources.isNullOrEmpty(),
             onInput = {
                 showChannels = false
                 showInputs = true
+            },
+            onSettings = {
+                try {
+                    openDeviceSettings(context)
+                } catch (_: ActivityNotFoundException) {
+                    notice = context.getString(R.string.settings_failed)
+                }
             },
             onWifi = {
                 try {
@@ -736,6 +792,7 @@ fun QuietHome() {
                 }
             },
             onStartMove = { pkg ->
+                dockEditing = true
                 if (movingPackage == pkg) {
                     placeDock()
                 } else {
@@ -765,11 +822,15 @@ fun QuietHome() {
                 showStations = false
                 showChannels = true
             },
+            onEditing = { dockEditing = it },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 36.dp)
                 .graphicsLayer { alpha = chromeAlpha }
                 .onPreviewKeyEvent { event ->
+                    if (movingPackage != null && event.key == Key.DirectionUp) {
+                        return@onPreviewKeyEvent true
+                    }
                     if (!showLibrary &&
                         movingPackage == null &&
                         event.type == KeyEventType.KeyDown &&
@@ -959,7 +1020,9 @@ private fun ShelfTabs(
     onOpenApps: () -> Unit,
     onLeaveToDock: () -> Unit,
     wifiLabel: String,
+    showInput: Boolean,
     onInput: () -> Unit,
+    onSettings: () -> Unit,
     onWifi: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -970,7 +1033,7 @@ private fun ShelfTabs(
                 return@onPreviewKeyEvent false
             }
             when (focused) {
-                TopButton.Home, TopButton.Input, TopButton.Wifi -> {
+                TopButton.Home, TopButton.Input, TopButton.Settings, TopButton.Wifi -> {
                     onSelected(Shelf.Home)
                     onLeaveToDock()
                     true
@@ -1012,17 +1075,31 @@ private fun ShelfTabs(
                 },
             )
         }
+        if (showInput) {
+            ShelfChip(
+                label = stringResource(R.string.tab_input),
+                selected = false,
+                focusEnabled = focusEnabled,
+                modifier = Modifier.onFocusChanged {
+                    if (it.isFocused) {
+                        focused = TopButton.Input
+                        onSelected(Shelf.Home)
+                    }
+                },
+                onClick = onInput,
+            )
+        }
         ShelfChip(
-            label = stringResource(R.string.tab_input),
+            label = stringResource(R.string.tab_settings),
             selected = false,
             focusEnabled = focusEnabled,
             modifier = Modifier.onFocusChanged {
                 if (it.isFocused) {
-                    focused = TopButton.Input
+                    focused = TopButton.Settings
                     onSelected(Shelf.Home)
                 }
             },
-            onClick = onInput,
+            onClick = onSettings,
         )
         ShelfChip(
             label = wifiLabel,
@@ -1042,7 +1119,7 @@ private fun ShelfTabs(
     }
 }
 
-private enum class TopButton { Home, Apps, Input, Wifi }
+private enum class TopButton { Home, Apps, Input, Settings, Wifi }
 
 @Composable
 private fun InputMenu(
@@ -1547,6 +1624,17 @@ private fun Notice(text: String, modifier: Modifier) {
     }
 }
 
+private fun FocusRequester.grab(): Boolean {
+    return try {
+        requestFocus()
+        true
+    } catch (_: IllegalStateException) {
+        false
+    } catch (_: IllegalArgumentException) {
+        false
+    }
+}
+
 @Composable
 private fun Dock(
     dock: List<String>,
@@ -1564,22 +1652,76 @@ private fun Dock(
     onRemove: (String) -> Unit,
     onChannels: () -> Unit,
     onChannelsPick: () -> Unit,
+    onEditing: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val labels = remember(apps) { apps.associate { it.packageName to it.label } }
-    val firstFocus = remember { FocusRequester() }
+    val tileFocus = remember { mutableMapOf<String, FocusRequester>() }
     val libraryFocus = remember { FocusRequester() }
-    val focusTarget = if (dock.isEmpty()) libraryFocus else firstFocus
+    val moveFocus = remember { FocusRequester() }
+    fun tileRequester(id: String) = tileFocus.getOrPut(id) { FocusRequester() }
+    val focusTarget = if (dock.isEmpty()) libraryFocus else tileRequester(dock.first())
+    var keepOn by remember { mutableStateOf<String?>(null) }
+    var keepOnApps by remember { mutableStateOf(false) }
+    val tileCanFocus = focusEnabled && movingPackage == null
     val hint = when {
         movingPackage != null -> stringResource(R.string.hint_move)
         showHint -> stringResource(R.string.hint)
         else -> null
     }
+    val shiftDock = { direction: Int ->
+        movingPackage?.let { keepOn = it }
+        onShift(direction)
+    }
+    val placeMoved = {
+        keepOn = movingPackage
+        onPlace()
+    }
+    val startMove = { pkg: String ->
+        keepOn = pkg
+        onStartMove(pkg)
+    }
+    val cancelMove = {
+        keepOn = movingPackage
+        onCancelMove()
+    }
+    val removeFromDock = { pkg: String ->
+        val next = dockFocusAfterRemove(dock, pkg)
+        if (next == null) keepOnApps = true else keepOn = next
+        onRemove(pkg)
+    }
 
+    SideEffect {
+        onEditing(movingPackage != null || keepOn != null || keepOnApps)
+    }
     LaunchedEffect(takeFocus, dock.isEmpty()) {
         if (!takeFocus || dock.isEmpty()) return@LaunchedEffect
         delay(60)
         runCatching { focusTarget.requestFocus() }
+    }
+    LaunchedEffect(movingPackage, dock) {
+        if (movingPackage == null) return@LaunchedEffect
+        repeat(8) {
+            if (moveFocus.grab()) return@LaunchedEffect
+            delay(16)
+        }
+    }
+    LaunchedEffect(dock, movingPackage, keepOn, keepOnApps) {
+        if (movingPackage != null || (keepOn == null && !keepOnApps)) return@LaunchedEffect
+        val stay = keepOn
+        val requester = when {
+            stay != null && stay in dock -> tileRequester(stay)
+            dock.isEmpty() || keepOnApps -> libraryFocus
+            else -> tileRequester(dock.first())
+        }
+        repeat(8) {
+            if (requester.grab()) {
+                keepOn = null
+                keepOnApps = false
+                return@LaunchedEffect
+            }
+            delay(16)
+        }
     }
 
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1600,7 +1742,42 @@ private fun Dock(
             }
             Box(
                 Modifier
+                    .onPreviewKeyEvent { event ->
+                        if (movingPackage == null || event.type != KeyEventType.KeyDown) {
+                            return@onPreviewKeyEvent false
+                        }
+                        val repeated = event.nativeKeyEvent.repeatCount > 0
+                        when (event.key) {
+                            Key.DirectionLeft -> {
+                                shiftDock(-1)
+                                true
+                            }
+                            Key.DirectionRight -> {
+                                shiftDock(1)
+                                true
+                            }
+                            Key.DirectionDown -> {
+                                if (!repeated && movingPackage != CHANNELS_DOCK_ID) {
+                                    removeFromDock(movingPackage)
+                                }
+                                true
+                            }
+                            Key.DirectionUp -> true
+                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                if (!repeated) placeMoved()
+                                true
+                            }
+                            Key.Back, Key.Escape -> {
+                                if (!repeated) cancelMove()
+                                true
+                            }
+                            else -> false
+                        }
+                    }
                     .fillMaxWidth()
+                    .focusRequester(moveFocus)
+                    .focusProperties { canFocus = movingPackage != null }
+                    .focusable()
                     .horizontalScroll(rememberScrollState()),
                 contentAlignment = Alignment.BottomCenter,
             ) {
@@ -1615,14 +1792,14 @@ private fun Dock(
                             key(pkg) {
                                 ChannelsDockTile(
                                     moving = moving,
-                                    focusable = focusEnabled,
+                                    focusable = tileCanFocus,
                                     onOpen = onChannels,
                                     onPick = onChannelsPick,
-                                    onStartMove = { onStartMove(pkg) },
-                                    onShift = onShift,
-                                    onPlace = onPlace,
-                                    onCancelMove = onCancelMove,
-                                    modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier,
+                                    onStartMove = { startMove(pkg) },
+                                    onShift = shiftDock,
+                                    onPlace = placeMoved,
+                                    onCancelMove = cancelMove,
+                                    modifier = Modifier.focusRequester(tileRequester(pkg)),
                                 )
                             }
                             return@forEachIndexed
@@ -1640,12 +1817,12 @@ private fun Dock(
                                 showLabelWhenFocused = false,
                                 wide = true,
                                 moving = moving,
-                                focusable = focusEnabled,
+                                focusable = tileCanFocus,
                                 ensureVisible = if (moving) index else null,
                                 onClick = { onLaunch(pkg, label) },
-                                onLongClick = { onStartMove(pkg) },
+                                onLongClick = { startMove(pkg) },
                                 modifier = Modifier
-                                    .then(if (index == 0) Modifier.focusRequester(firstFocus) else Modifier)
+                                    .focusRequester(tileRequester(pkg))
                                     .onPreviewKeyEvent { event ->
                                         val select = event.key == Key.DirectionCenter ||
                                             event.key == Key.Enter ||
@@ -1661,23 +1838,23 @@ private fun Dock(
                                             val repeated = event.nativeKeyEvent.repeatCount > 0
                                             when (event.key) {
                                                 Key.DirectionLeft -> {
-                                                    onShift(-1)
+                                                    shiftDock(-1)
                                                     true
                                                 }
                                                 Key.DirectionRight -> {
-                                                    onShift(1)
+                                                    shiftDock(1)
                                                     true
                                                 }
                                                 Key.DirectionDown -> {
-                                                    if (!repeated) onRemove(pkg)
+                                                    if (!repeated) removeFromDock(pkg)
                                                     true
                                                 }
                                                 Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                                                    if (!pickupHeld && !repeated) onPlace()
+                                                    if (!pickupHeld && !repeated) placeMoved()
                                                     true
                                                 }
                                                 Key.Back, Key.Escape -> {
-                                                    if (!repeated) onCancelMove()
+                                                    if (!repeated) cancelMove()
                                                     true
                                                 }
                                                 else -> true
@@ -1723,7 +1900,7 @@ private fun Dock(
                     AppsButton(
                         onClick = onOpenLibrary,
                         wide = true,
-                        focusable = focusEnabled,
+                        focusable = tileCanFocus,
                         modifier = Modifier.focusRequester(libraryFocus),
                     )
                 }
@@ -1988,14 +2165,18 @@ private fun AppTile(
     moving: Boolean = false,
     focusable: Boolean = true,
     ensureVisible: Any? = null,
+    alwaysShowLabel: Boolean = false,
 ) {
+    var lightEdge by remember(packageName, wide) { mutableStateOf(false) }
     AppTileFrame(
         label = label,
         showLabelWhenFocused = showLabelWhenFocused,
+        alwaysShowLabel = alwaysShowLabel,
         wide = wide,
         moving = moving,
         focusable = focusable,
         ensureVisible = ensureVisible,
+        lightEdge = lightEdge,
         onClick = onClick,
         onLongClick = onLongClick,
         onDoubleClick = onDoubleClick,
@@ -2003,7 +2184,7 @@ private fun AppTile(
         modifier = modifier,
         badge = if (pinned) stringResource(R.string.pinned) else null,
     ) {
-        AppMark(packageName, label, wide, Modifier.fillMaxSize())
+        AppMark(packageName, label, wide, Modifier.fillMaxSize(), onLightEdge = { lightEdge = it })
     }
 }
 
@@ -2021,6 +2202,8 @@ private fun AppTileFrame(
     focusable: Boolean = true,
     ensureVisible: Any? = null,
     badge: String? = null,
+    alwaysShowLabel: Boolean = false,
+    lightEdge: Boolean = false,
     content: @Composable (focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -2048,8 +2231,37 @@ private fun AppTileFrame(
         modifier.width(if (wide) DockTileWidth else 104.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (showLabelWhenFocused) {
-            Box(Modifier.height(26.dp), contentAlignment = Alignment.BottomCenter) {
+        if (alwaysShowLabel) {
+            Box(
+                Modifier
+                    .width(108.dp)
+                    .height(36.dp),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                androidx.compose.foundation.text.BasicText(
+                    text = label,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(
+                        color = Ink,
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp,
+                        lineHeight = 16.sp,
+                        textAlign = TextAlign.Center,
+                        shadow = Shadow(Color.Black.copy(0.85f), blurRadius = 8f),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+        } else if (showLabelWhenFocused) {
+            Box(
+                Modifier
+                    .height(if (wide) 38.dp else 26.dp)
+                    .padding(bottom = if (wide) 10.dp else 0.dp),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
                 if (focused) {
                     androidx.compose.foundation.text.BasicText(
                         text = label,
@@ -2061,7 +2273,7 @@ private fun AppTileFrame(
                             fontWeight = FontWeight.Medium,
                             fontSize = 14.sp,
                             textAlign = TextAlign.Center,
-                            shadow = Shadow(Color.Black.copy(0.65f), blurRadius = 10f),
+                            shadow = Shadow(Color.Black.copy(0.85f), blurRadius = 8f),
                         ),
                         modifier = Modifier.width(150.dp),
                     )
@@ -2168,7 +2380,8 @@ private fun AppTileFrame(
                 )
                 .border(
                     width = if (focused || moving) 2.dp else 0.dp,
-                    color = Color.White.copy(alpha = if (focused || moving) 0.92f else 0f),
+                    color = (if (lightEdge) Color.Black else Color.White)
+                        .copy(alpha = if (focused || moving) 0.92f else 0f),
                     shape = shape,
                 )
                 .clip(shape)
@@ -2197,7 +2410,13 @@ private fun AppTileFrame(
 }
 
 @Composable
-private fun AppMark(packageName: String, label: String, wide: Boolean, modifier: Modifier) {
+private fun AppMark(
+    packageName: String,
+    label: String,
+    wide: Boolean,
+    modifier: Modifier,
+    onLightEdge: (Boolean) -> Unit = {},
+) {
     val context = LocalContext.current
     var image by remember(packageName, wide) { mutableStateOf<ImageBitmap?>(null) }
     var banner by remember(packageName, wide) { mutableStateOf(false) }
@@ -2211,10 +2430,18 @@ private fun AppMark(packageName: String, label: String, wide: Boolean, modifier:
                     if (art != null) icon.toBitmap(492, 276) else icon.toBitmap(160, 160)
                 }.getOrNull()
             }
-            bitmap to (art != null && bitmap != null)
+            val isBanner = art != null && bitmap != null
+            val pixels = bitmap
+            val lightEdge = if (pixels != null && (!wide || isBanner)) {
+                artworkEdgeIsLight(pixels.width, pixels.height) { x, y -> pixels.getPixel(x, y) }
+            } else {
+                false
+            }
+            Triple(bitmap, isBanner, lightEdge)
         }
         image = loaded.first?.asImageBitmap()
         banner = loaded.second
+        onLightEdge(loaded.third)
     }
     if (image != null) {
         Image(
@@ -2239,6 +2466,46 @@ private fun AppMark(packageName: String, label: String, wide: Boolean, modifier:
             )
         }
     }
+}
+
+/**
+ * True when the middle of each outer edge is opaque and near white.
+ * Transparent edges stay dark behind the tile, so they keep the white ring.
+ * Rounded corners are left out of the sample.
+ */
+internal fun artworkEdgeIsLight(
+    width: Int,
+    height: Int,
+    argb: (x: Int, y: Int) -> Int,
+): Boolean {
+    if (width < 1 || height < 1) return false
+    var samples = 0
+    var opaque = 0
+    var nearWhite = 0
+    fun consider(x: Int, y: Int) {
+        samples++
+        val pixel = argb(x, y)
+        if ((pixel ushr 24) and 0xFF < 128) return
+        opaque++
+        val red = (pixel ushr 16) and 0xFF
+        val green = (pixel ushr 8) and 0xFF
+        val blue = pixel and 0xFF
+        if (red >= 220 && green >= 220 && blue >= 220) nearWhite++
+    }
+    val left = width / 4
+    val right = width - 1 - width / 4
+    val top = height / 4
+    val bottom = height - 1 - height / 4
+    for (x in left..right) {
+        consider(x, 0)
+        consider(x, height - 1)
+    }
+    for (y in top..bottom) {
+        consider(0, y)
+        consider(width - 1, y)
+    }
+    if (samples == 0 || opaque * 2 < samples) return false
+    return nearWhite * 2 > opaque
 }
 
 private fun monogramColor(packageName: String): Color {
@@ -2319,7 +2586,7 @@ private fun AppsLibrary(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.72f))
+            .background(Color(0xF2101012))
             .padding(horizontal = 48.dp, vertical = 32.dp),
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -2334,14 +2601,20 @@ private fun AppsLibrary(
                             color = Ink,
                             fontFamily = Inter,
                             fontWeight = FontWeight.Medium,
-                            fontSize = 28.sp,
+                            fontSize = 22.sp,
                         ),
                     )
                     Spacer(Modifier.height(4.dp))
                     androidx.compose.foundation.text.BasicText(
                         text = notice?.takeIf { it.isNotBlank() }
                             ?: stringResource(R.string.library_hint),
-                        style = TextStyle(color = InkMuted, fontFamily = Inter, fontSize = 15.sp),
+                        style = TextStyle(
+                            color = InkMuted,
+                            fontFamily = Inter,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 14.sp,
+                            lineHeight = 18.sp,
+                        ),
                     )
                 }
                 QuietButton(
@@ -2365,6 +2638,7 @@ private fun AppsLibrary(
                 query = query,
                 onQuery = onQuery,
                 focusRequester = searchFocus,
+                startEditing = focusSearch,
             )
             Spacer(Modifier.height(16.dp))
             when {
@@ -2381,7 +2655,7 @@ private fun AppsLibrary(
                     style = TextStyle(color = InkMuted, fontFamily = Inter, fontSize = 18.sp),
                 )
                 else -> {
-                    val shown = matchAppQuery(query, apps).shown
+                    val shown = matchAppQuery(query, orderTvApps(apps, dock)).shown
                     if (query.isNotBlank() && shown.isEmpty()) {
                         androidx.compose.foundation.text.BasicText(
                             text = stringResource(R.string.search_empty),
@@ -2395,7 +2669,7 @@ private fun AppsLibrary(
                             onTogglePin = onTogglePin,
                             onLaunch = onLaunch,
                             onUninstall = {
-                                holdReleased = false
+                                holdReleased = true
                                 uninstalling = it
                             },
                             onHoldFinished = { holdReleased = true },
@@ -2517,7 +2791,7 @@ private fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = 
                 color = if (focused) Color.Black else Ink,
                 fontFamily = Inter,
                 fontWeight = FontWeight.Medium,
-                fontSize = 15.sp,
+                fontSize = 18.sp,
             ),
         )
     }
@@ -2528,50 +2802,104 @@ private fun AppSearchField(
     query: String,
     onQuery: (String) -> Unit,
     focusRequester: FocusRequester,
+    startEditing: Boolean,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(startEditing) }
+    var editorHadFocus by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(focused) {
-        if (focused) keyboard?.show()
-    }
-    BasicTextField(
-        value = query,
-        onValueChange = onQuery,
-        singleLine = true,
-        textStyle = TextStyle(
-            color = Ink,
-            fontFamily = Inter,
-            fontSize = 18.sp,
-        ),
-        cursorBrush = SolidColor(Ink),
-        modifier = Modifier
-            .focusRequester(focusRequester)
-            .onFocusChanged { focused = it.isFocused }
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(999.dp))
-            .background(Color.White.copy(alpha = if (focused) 0.16f else 0.08f))
-            .border(
-                width = if (focused) 2.dp else 0.dp,
-                color = Color.White.copy(alpha = if (focused) 0.92f else 0f),
-                shape = RoundedCornerShape(999.dp),
-            )
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-        decorationBox = { inner ->
-            Box(contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) {
-                    androidx.compose.foundation.text.BasicText(
-                        text = stringResource(R.string.search_hint),
-                        style = TextStyle(
-                            color = InkMuted,
-                            fontFamily = Inter,
-                            fontSize = 18.sp,
-                        ),
-                    )
-                }
-                inner()
-            }
-        },
+    val shape = RoundedCornerShape(999.dp)
+    val textStyle = TextStyle(
+        color = Ink,
+        fontFamily = Inter,
+        fontWeight = FontWeight.Medium,
+        fontSize = 18.sp,
     )
+    LaunchedEffect(startEditing) {
+        if (startEditing) editing = true
+    }
+    LaunchedEffect(editing) {
+        if (!editing) {
+            keyboard?.hide()
+            return@LaunchedEffect
+        }
+        delay(40)
+        runCatching { focusRequester.requestFocus() }
+        keyboard?.show()
+    }
+    val chrome = Modifier
+        .fillMaxWidth()
+        .clip(shape)
+        .background(Color.White.copy(alpha = if (focused) 0.16f else 0.08f))
+        .border(
+            width = if (focused) 2.dp else 0.dp,
+            color = Color.White.copy(alpha = if (focused) 0.92f else 0f),
+            shape = shape,
+        )
+        .padding(horizontal = 18.dp, vertical = 12.dp)
+    if (!editing) {
+        Box(
+            chrome
+                .focusRequester(focusRequester)
+                .onFocusChanged { focused = it.isFocused }
+                .onPreviewKeyEvent { event ->
+                    val select = event.key == Key.DirectionCenter ||
+                        event.key == Key.Enter ||
+                        event.key == Key.NumPadEnter
+                    if (!select || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (event.nativeKeyEvent.repeatCount != 0) return@onPreviewKeyEvent true
+                    editing = true
+                    true
+                }
+                .focusable(),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            androidx.compose.foundation.text.BasicText(
+                text = query.ifEmpty { stringResource(R.string.search_hint) },
+                style = if (query.isEmpty()) textStyle.copy(color = Ink.copy(alpha = 0.72f)) else textStyle,
+            )
+        }
+    } else {
+        BasicTextField(
+            value = query,
+            onValueChange = onQuery,
+            singleLine = true,
+            textStyle = textStyle,
+            cursorBrush = SolidColor(Ink),
+            modifier = chrome
+                .focusRequester(focusRequester)
+                .onFocusChanged {
+                    focused = it.isFocused
+                    if (it.isFocused) {
+                        editorHadFocus = true
+                    } else if (editorHadFocus) {
+                        editorHadFocus = false
+                        editing = false
+                    }
+                },
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        androidx.compose.foundation.text.BasicText(
+                            text = stringResource(R.string.search_hint),
+                            style = textStyle.copy(color = Ink.copy(alpha = 0.72f)),
+                        )
+                    }
+                    inner()
+                }
+            },
+        )
+    }
+}
+
+private fun isVolumeKey(event: androidx.compose.ui.input.key.KeyEvent): Boolean {
+    return when (event.nativeKeyEvent.keyCode) {
+        android.view.KeyEvent.KEYCODE_VOLUME_UP,
+        android.view.KeyEvent.KEYCODE_VOLUME_DOWN,
+        android.view.KeyEvent.KEYCODE_VOLUME_MUTE,
+        android.view.KeyEvent.KEYCODE_MUTE -> true
+        else -> false
+    }
 }
 
 private fun isMicKey(event: androidx.compose.ui.input.key.KeyEvent): Boolean {
@@ -2594,18 +2922,25 @@ private fun AppGrid(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = ((maxWidth / 118.dp).toInt()).coerceIn(4, 8)
         val rows = apps.chunked(columns)
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(36.dp),
+        ) {
             rows.forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
                     row.forEach { app ->
                         AppTile(
                             packageName = app.packageName,
                             label = app.label,
                             pinned = app.packageName in dock,
                             showLabelWhenFocused = true,
+                            alwaysShowLabel = true,
                             onClick = { onLaunch(app.packageName, app.label) },
-                            onDoubleClick = { onTogglePin(app.packageName) },
-                            onLongClick = { onUninstall(app) },
+                            onDoubleClick = { onUninstall(app) },
+                            onLongClick = { onTogglePin(app.packageName) },
                             onLongPressFinished = onHoldFinished,
                             focusable = focusable,
                         )

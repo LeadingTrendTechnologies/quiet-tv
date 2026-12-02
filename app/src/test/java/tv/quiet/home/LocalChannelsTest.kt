@@ -60,6 +60,53 @@ class LocalChannelsTest {
     }
 
     @Test
+    fun externalInputsReadTheDevicesInsideTheTvResponse() {
+        val json = """
+            {"type":"response","id":"inputs","payload":{"devices":[
+              {"id":"HDMI_1","label":"HDMI 1","appId":"com.webos.app.hdmi1"},
+              {"id":"TV","label":"Antenna/Cable","appId":"com.webos.app.livetv"}
+            ],"returnValue":true}}
+        """.trimIndent()
+        val inputs = externalInputs(json)
+        assertEquals(listOf("HDMI_1", "TV"), inputs.map { it.id })
+        assertEquals("Antenna/Cable", inputs[1].label)
+        assertEquals("TV", antennaInputId(inputs))
+    }
+
+    @Test
+    fun channelsOpensLiveTvWhenTheListHasNoTuner() {
+        val hdmiOnly = externalInputs(
+            """{"type":"response","id":"inputs","payload":{"devices":[{"id":"HDMI_1","label":"HDMI 1"}],"returnValue":true}}""",
+        )
+        val calls = lgChannelsCalls(hdmiOnly)
+        assertEquals("ssap://system.launcher/launch", calls[0].uri)
+        assertEquals("com.webos.app.livetv", calls[0].appId)
+        assertEquals("TV", calls[1].inputId)
+    }
+
+    @Test
+    fun arcOutputIsLeftAlone() {
+        assertNull(arcSoundOutput("external_arc"))
+        assertNull(arcSoundOutput("soundbar"))
+        assertEquals("external_arc", arcSoundOutput("tv_speaker"))
+        assertEquals("external_arc", arcSoundOutput(null))
+        assertTrue(lgReturned("""{"returnValue": true}"""))
+        assertFalse(lgReturned("""{"returnValue":false}"""))
+    }
+
+    @Test
+    fun channelsSwitchesToTheAntennaInputBeforeLaunching() {
+        val inputs = listOf(
+            TvExternalInput("HDMI_1", "HDMI 1"),
+            TvExternalInput("TV", "Antenna/Cable"),
+        )
+        val calls = lgChannelsCalls(inputs)
+        assertEquals("ssap://tv/switchInput", calls[0].uri)
+        assertEquals("TV", calls[0].inputId)
+        assertEquals("com.webos.app.livetv", calls[1].appId)
+    }
+
+    @Test
     fun baseUrlTagIsReadFromDiscovery() {
         val url = "http://10.0.0.8:80"
         val body = url.toByteArray()

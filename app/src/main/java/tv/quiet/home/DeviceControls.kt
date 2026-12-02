@@ -84,6 +84,30 @@ internal data class ListedInput(
     val label: String,
 )
 
+internal fun broadcastInput(inputs: List<ListedInput>): ListedInput? {
+    fun rank(input: ListedInput): Int {
+        val type = normalizeInputType(input.type)
+        val label = input.label.lowercase()
+        val id = input.id.lowercase()
+        if (type == TvInputInfo.TYPE_HDMI || "hdmi" in label || "hdmi" in id) return 0
+        if ("antenna" in label || "antenna" in id || "live tv" in label || "livetv" in id) return 3
+        if ("cable" in label || id == "cable" || id.endsWith("/cable")) return 2
+        val tuner = type == TvInputInfo.TYPE_TUNER || "tuner" in id
+        if (tuner && (id.contains("/hw") || id.contains("tvinput"))) return 2
+        if (label == "tv" && tuner) return 2
+        return 0
+    }
+    return inputs.maxByOrNull { rank(it) }?.takeIf { rank(it) > 0 }
+}
+
+internal fun broadcastInputId(context: Context): String? {
+    val manager = context.getSystemService(TvInputManager::class.java) ?: return null
+    val listed = manager.tvInputList.map { info ->
+        ListedInput(info.id, info.type, loadedInputLabel(context, info))
+    }
+    return broadcastInput(listed)?.id
+}
+
 internal fun loadTvSources(context: Context): List<TvSource> {
     val manager = context.getSystemService(TvInputManager::class.java) ?: return emptyList()
     val listed = manager.tvInputList.mapNotNull { info ->
@@ -191,6 +215,24 @@ internal fun openWifiSettings(context: Context) {
     context.startActivity(
         Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
+}
+
+internal fun openDeviceSettings(context: Context) {
+    val flags = Intent.FLAG_ACTIVITY_NEW_TASK
+    val attempts = listOf(
+        Intent(Settings.ACTION_SETTINGS).addFlags(flags),
+        context.packageManager.getLaunchIntentForPackage("com.android.tv.settings")?.addFlags(flags),
+    )
+    for (intent in attempts) {
+        if (intent == null) continue
+        try {
+            context.startActivity(intent)
+            return
+        } catch (_: ActivityNotFoundException) {
+            continue
+        }
+    }
+    throw ActivityNotFoundException()
 }
 
 internal fun openTvInput(context: Context, inputId: String) {

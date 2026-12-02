@@ -1,35 +1,105 @@
-The home-screen clips in assets/backdrops are silent 30-second excerpts of
+The home-screen clips in assets/backdrops are silent 60-second excerpts of
 videos from Pexels. The Pexels License allows them to be modified and bundled
 in an app. Attribution is not required. Sources:
 
 coast.mp4
-  Foggy coastline in Turkey
-  Ertugrul Muyesseroglu
-  https://www.pexels.com/video/aerial-view-of-foggy-coastline-in-turkey-29443183/
+  Rocky coastline and clear water
+  FL Studio Image-Line
+  https://www.pexels.com/video/aerial-view-of-rocky-coastline-with-clear-blue-water-33301281/
 
 desert.mp4
-  Desert dunes and a lake
-  Serg Alesenko
-  https://www.pexels.com/video/a-sand-dune-and-water-in-the-middle-of-the-desert-16442971/
+  Desert dunes
+  K
+  https://www.pexels.com/video/drone-footage-of-a-desert-9320771/
 
 alpine.mp4
-  Lake Annecy and mountains
-  Viktoriia Haismann
-  https://www.pexels.com/video/tranquil-lake-annecy-scenic-aerial-view-32619959/
+  Turquoise alpine lake
+  Oskar Gross
+  https://www.pexels.com/video/stunning-aerial-view-of-alpine-turquoise-lake-39324372/
 
 redwood.mp4
-  Foggy forest
-  Rhys Abel
-  https://www.pexels.com/video/aerial-footage-of-foggy-forest-6343647/
+  Pine forest in Washington
+  Alex Kad
+  https://www.pexels.com/video/fly-over-of-pine-trees-in-washington-state-18749709/
 
 tide.mp4
-  Foggy cliffs and ocean
-  ArtHouse Studio
-  https://www.pexels.com/video/drone-footage-of-a-mountain-and-sea-8150382/
+  Ocean waves on rocky cliffs
+  Sergio Benitez
+  https://www.pexels.com/video/aerial-view-of-ocean-waves-crash-on-rocky-cliffs-37280698/
 
 snow.mp4
-  Snowy mountain peaks at sunrise
-  K
-  https://www.pexels.com/video/aerial-view-of-snowy-mountain-peaks-at-sunrise-28891506/
+  Snowy alpine peaks
+  Marek Piwnicki
+  https://www.pexels.com/video/drone-view-of-snowy-alpine-mountain-peaks-37540612/
+
+canyon.mp4
+  Salmon River in Hells Canyon
+  EJ Merl
+  https://www.pexels.com/video/scenic-view-of-river-in-hells-canyon-38956774/
+
+waterfall.mp4
+  Waterfall in a jungle
+  Armando H2
+  https://www.pexels.com/video/aerial-view-of-stunning-waterfall-in-lush-forest-40861827/
+
+meadow.mp4
+  Rolling hills in Tuscany
+  Oskar Gross
+  https://www.pexels.com/video/scenic-aerial-view-of-verdant-tuscan-landscape-34058151/
+
+fjord.mp4
+  Norwegian fjord
+  Marek Piwnicki
+  https://www.pexels.com/video/breathtaking-aerial-view-of-norwegian-fjord-38342881/
+
+clouds.mp4
+  Sunrise over a sea of clouds
+  小小 兵
+  https://www.pexels.com/video/breathtaking-sunrise-over-ocean-of-clouds-34470558/
+
+autumn.mp4
+  Autumn forest in the mist
+  parag suhalka
+  https://www.pexels.com/video/forest-in-autumn-in-canada-13162360/
+
+lagoon.mp4
+  Blue Lagoon in Malta
+  Matthew Padilla
+  https://www.pexels.com/video/aerial-view-of-malta-s-stunning-blue-lagoon-32976382/
+
+glacier.mp4
+  Glacier in Norway
+  Marek Piwnicki
+  https://www.pexels.com/video/majestic-aerial-view-of-glacier-in-norway-38281525/
+
+river.mp4
+  Wide river and forest
+  SALAR
+  https://www.pexels.com/video/aerial-4k-drone-view-of-a-serene-river-landscape-29138481/
+
+rainforest.mp4
+  Tropical rainforest canopy
+  Suarez Media
+  https://www.pexels.com/video/drone-view-of-dense-tropical-rainforest-40983411/
+
+savanna.mp4
+  Lower Zambezi River
+  Floating Rabbit
+  https://www.pexels.com/video/scenic-aerial-view-of-lower-zambezi-river-31998289/
+
+lavender.mp4
+  Lavender field by a forest and lake
+  Mateusz Max Maksiak
+  https://www.pexels.com/video/scenic-aerial-view-of-lavender-field-by-forest-and-lake-33059467/
+
+terraces.mp4
+  Rice field terraces in a valley
+  Tom Fisk
+  https://www.pexels.com/video/drone-footage-of-rice-field-terraces-in-a-valley-2994205/
+
+island.mp4
+  Tropical islands and ocean
+  Tom Fisk
+  https://www.pexels.com/video/aerial-view-of-the-sea-and-a-beautiful-island-1550083/
 
 License: https://www.pexels.com/license/

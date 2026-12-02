@@ -81,18 +81,22 @@ fun parseLineup(json: String): List<HdhrChannel> {
 fun antennaInputId(inputs: List<TvExternalInput>): String? {
     fun rank(input: TvExternalInput): Int {
         val blob = "${input.id} ${input.label}".lowercase()
+        val id = input.id.lowercase()
         if ("hdmi" in blob) return 0
         if ("antenna" in blob || "air" in blob || "live tv" in blob || "livetv" in blob) return 3
         if ("cable" in blob) return 2
-        if (blob.trim() == "tv" || input.id.equals("TV", ignoreCase = true)) return 2
+        if (id in setOf("tv", "atv", "dtv", "cadtv", "sattv")) return 2
+        if (blob.trim() == "tv") return 2
         return 0
     }
     return inputs.filter { rank(it) > 0 }.maxByOrNull { rank(it) }?.id
 }
 
 fun externalInputs(json: String): List<TvExternalInput> {
-    return jsonObjects(json).mapNotNull { obj ->
+    val body = jsonArrayBody(json, "devices") ?: json
+    return jsonObjects(body).mapNotNull { obj ->
         val id = jsonStringField(obj, "id") ?: return@mapNotNull null
+        if (id == "inputs") return@mapNotNull null
         TvExternalInput(id = id, label = jsonStringField(obj, "label").orEmpty())
     }
 }
@@ -270,6 +274,36 @@ private fun fetchText(url: String): String? {
     } finally {
         connection.disconnect()
     }
+}
+
+internal fun jsonArrayBody(json: String, key: String): String? {
+    val marker = Regex(""""${Regex.escape(key)}"\s*:\s*\[""").find(json) ?: return null
+    val start = marker.range.last + 1
+    var depth = 1
+    var inString = false
+    var escape = false
+    for (i in start until json.length) {
+        val c = json[i]
+        if (inString) {
+            if (escape) {
+                escape = false
+            } else if (c == '\\') {
+                escape = true
+            } else if (c == '"') {
+                inString = false
+            }
+            continue
+        }
+        when (c) {
+            '"' -> inString = true
+            '[' -> depth++
+            ']' -> {
+                depth--
+                if (depth == 0) return json.substring(start, i)
+            }
+        }
+    }
+    return null
 }
 
 internal fun jsonObjects(json: String): List<String> {

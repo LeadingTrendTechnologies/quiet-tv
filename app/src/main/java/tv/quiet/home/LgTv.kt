@@ -31,31 +31,150 @@ private const val LG_SEARCH =
  * Asks an LG television on the LAN to show its Antenna, Cable, or Live TV input.
  * Returns true when the TV switched. The first connection needs the Allow prompt on the TV.
  */
-fun switchLgToAntenna(context: Context, store: DockStore): Boolean {
-    val savedHost = store.lgHost()
-    val hosts = LinkedHashSet<String>()
-    if (!savedHost.isNullOrBlank()) hosts += savedHost
-    hosts += discoverLgHosts(context)
+/**
+ * Points an LG television at the HDMI ARC soundbar. The Sonos Beam is that
+ * device. The first connection needs the Allow prompt on the TV.
+ */
+fun routeLgSoundToSonos(context: Context, store: DockStore): Boolean {
     val key = store.lgClientKey()
-    for (host in hosts) {
-        val result = runCatching { lgSwitch(host, key) }.getOrNull() ?: continue
-        if (!result.clientKey.isNullOrBlank()) store.setLgClientKey(result.clientKey)
-        if (result.switched) {
-            store.setLgHost(host)
-            return true
-        }
+    val saved = store.lgHost()
+    if (!saved.isNullOrBlank() && routeHost(saved, key, store)) return true
+    for (host in discoverLgHosts(context)) {
+        if (host == saved) continue
+        if (routeHost(host, key, store)) return true
     }
     return false
 }
 
+internal fun arcSoundOutput(current: String?): String? {
+    val value = current?.trim()?.lowercase().orEmpty()
+    if ("arc" in value || value == "soundbar") return null
+    return "external_arc"
+}
+
+internal fun lgReturned(reply: String): Boolean =
+    "\"returnValue\":true" in reply.replace(" ", "")
+
+private fun routeHost(host: String, key: String?, store: DockStore): Boolean {
+    val link = runCatching { openRegisteredLg(host, key) }.getOrNull() ?: return false
+    try {
+        if (!link.clientKey.isNullOrBlank()) store.setLgClientKey(link.clientKey)
+        if (!link.registered) return false
+        val current = link.request("sound", "ssap://audio/getSoundOutput", null)
+        val desired = arcSoundOutput(jsonStringField(current, "soundOutput"))
+        val routed = if (desired == null) {
+            lgReturned(current)
+        } else {
+            val payload = """{"soundOutput":${jsonQuote(desired)}}"""
+            lgReturned(link.request("arc", "ssap://audio/changeSoundOutput", payload)) ||
+                lgReturned(link.request("arc2", "ssap://audio/setSoundOutput", payload))
+        }
+        link.request("unmute", "ssap://audio/setMute", """{"mute":false}""")
+        if (routed) store.setLgHost(host)
+        return routed
+    } finally {
+        link.close()
+    }
+}
+
+fun switchLgToAntenna(context: Context, store: DockStore): Boolean {
+    val key = store.lgClientKey()
+    val saved = store.lgHost()
+    if (!saved.isNullOrBlank() && rememberLg(saved, key, store)) return true
+    for (host in discoverLgHosts(context)) {
+        if (host == saved) continue
+        if (rememberLg(host, key, store)) return true
+    }
+    return false
+}
+
+private fun rememberLg(host: String, key: String?, store: DockStore): Boolean {
+    val result = runCatching { lgSwitch(host, key) }.getOrNull() ?: return false
+    if (!result.clientKey.isNullOrBlank()) store.setLgClientKey(result.clientKey)
+    if (!result.switched) return false
+    store.setLgHost(host)
+    return true
+}
+
 internal data class LgSwitch(val switched: Boolean, val clientKey: String?)
 
+internal data class LgChannelsCall(val uri: String, val inputId: String?, val appId: String?)
+
+/**
+ * Antenna/Cable on webOS is Live TV. Newer sets launch that app. Older sets
+ * switch to the tuner id from the input list, or to "TV" when the list omits it.
+ */
+internal fun lgChannelsCalls(inputs: List<TvExternalInput>): List<LgChannelsCall> {
+    val calls = mutableListOf<LgChannelsCall>()
+    val inputId = antennaInputId(inputs)
+    if (!inputId.isNullOrBlank()) {
+        calls += if (inputId.contains("livetv", ignoreCase = true)) {
+            liveTvLaunch()
+        } else {
+            LgChannelsCall("ssap://tv/switchInput", inputId, null)
+        }
+    }
+    val launch = liveTvLaunch()
+    if (launch !in calls) calls += launch
+    val tuner = LgChannelsCall("ssap://tv/switchInput", "TV", null)
+    if (calls.none { it.uri == tuner.uri && it.inputId.equals(tuner.inputId, ignoreCase = true) }) {
+        calls += tuner
+    }
+    return calls
+}
+
+private fun liveTvLaunch() = LgChannelsCall("ssap://system.launcher/launch", null, "com.webos.app.livetv")
+
+private class LgLink(
+    val socket: Socket,
+    val input: InputStream,
+    val output: OutputStream,
+    var clientKey: String?,
+    val registered: Boolean,
+) {
+    fun request(id: String, uri: String, payload: String?, timeoutMs: Int = 2_500): String {
+        output.write(wsClientText(requestPayload(id, uri, payload)))
+        output.flush()
+        val reply = StringBuilder()
+        readUntil(socket, input, output, timeoutMs) { text ->
+            reply.append(text)
+            "returnValue" in reply
+        }
+        return reply.toString()
+    }
+
+    fun close() {
+        runCatching { socket.close() }
+    }
+}
+
+private fun lgAccepted(link: LgLink, id: String, call: LgChannelsCall): Boolean {
+    val payload = when {
+        call.inputId != null -> """{"inputId":${jsonQuote(call.inputId)}}"""
+        call.appId != null -> """{"id":${jsonQuote(call.appId)}}"""
+        else -> return false
+    }
+    return lgReturned(link.request(id, call.uri, payload))
+}
+
 internal fun lgSwitch(host: String, clientKey: String?): LgSwitch {
+    val link = openRegisteredLg(host, clientKey)
+    try {
+        if (!link.registered) return LgSwitch(switched = false, clientKey = link.clientKey)
+        val switched = lgChannelsCalls(emptyList()).withIndex().any { (index, call) ->
+            lgAccepted(link, "switch$index", call)
+        }
+        return LgSwitch(switched = switched, link.clientKey)
+    } finally {
+        link.close()
+    }
+}
+
+private fun openRegisteredLg(host: String, clientKey: String?): LgLink {
     val failures = mutableListOf<Exception>()
-    val attempts = listOf(true to 3001, false to 3000)
-    for ((secure, port) in attempts) {
+    for ((secure, port) in listOf(true to 3001, false to 3000)) {
         try {
-            return lgSwitchOn(host, port, secure, clientKey)
+            return openRegisteredOn(host, port, secure, clientKey)
         } catch (error: Exception) {
             failures += error
         }
@@ -63,9 +182,8 @@ internal fun lgSwitch(host: String, clientKey: String?): LgSwitch {
     throw failures.lastOrNull() ?: IllegalStateException("no lg connection")
 }
 
-private fun lgSwitchOn(host: String, port: Int, secure: Boolean, clientKey: String?): LgSwitch {
+private fun openRegisteredOn(host: String, port: Int, secure: Boolean, clientKey: String?): LgLink {
     val socket = openLgSocket(host, port, secure)
-    socket.soTimeout = 50_000
     try {
         val input = socket.inputStream
         val output = socket.outputStream
@@ -73,34 +191,18 @@ private fun lgSwitchOn(host: String, port: Int, secure: Boolean, clientKey: Stri
         output.write(wsClientText(registerPayload(clientKey)))
         output.flush()
         var key = clientKey
-        val registered = readUntil(input, output, 45_000) { text ->
+        val reply = StringBuilder()
+        val registerWait = if (clientKey.isNullOrBlank()) 12_000 else 2_500
+        val registered = readUntil(socket, input, output, registerWait) { text ->
+            reply.append(text)
             val found = jsonStringField(text, "client-key")
             if (!found.isNullOrBlank()) key = found
-            "\"registered\"" in text || text.contains("registered")
+            "\"registered\"" in reply.toString()
         }
-        if (!registered) return LgSwitch(switched = false, clientKey = key)
-        output.write(wsClientText(requestPayload("inputs", "ssap://tv/getExternalInputList", null)))
-        output.flush()
-        val listing = StringBuilder()
-        val gotInputs = readUntil(input, output, 8_000) { text ->
-            listing.append(text)
-            "getExternalInputList" in text || "\"devices\"" in text || text.contains("\"id\"")
-        }
-        if (!gotInputs) return LgSwitch(switched = false, clientKey = key)
-        val inputId = antennaInputId(externalInputs(listing.toString()))
-            ?: return LgSwitch(switched = false, clientKey = key)
-        val payload = """{"inputId":${jsonQuote(inputId)}}"""
-        output.write(wsClientText(requestPayload("switch", "ssap://tv/switchInput", payload)))
-        output.flush()
-        val reply = StringBuilder()
-        val finished = readUntil(input, output, 8_000) { text ->
-            reply.append(text)
-            "returnValue" in text
-        }
-        val switched = finished && "\"returnValue\":true" in reply.toString().replace(" ", "")
-        return LgSwitch(switched = switched, clientKey = key)
-    } finally {
+        return LgLink(socket, input, output, key, registered)
+    } catch (error: Exception) {
         runCatching { socket.close() }
+        throw error
     }
 }
 
@@ -124,7 +226,7 @@ internal fun discoverLgHosts(context: Context): List<String> {
         socket.send(packet)
         val found = LinkedHashSet<String>()
         val buf = ByteArray(2048)
-        val deadline = System.currentTimeMillis() + 1800
+        val deadline = System.currentTimeMillis() + 700
         while (System.currentTimeMillis() < deadline) {
             val reply = DatagramPacket(buf, buf.size)
             socket.soTimeout = (deadline - System.currentTimeMillis()).toInt().coerceAtLeast(200)
@@ -155,7 +257,10 @@ internal fun locationHost(response: String): String? {
 }
 
 private fun openLgSocket(host: String, port: Int, secure: Boolean): Socket {
-    if (!secure) return Socket(host, port)
+    val raw = Socket()
+    raw.connect(InetSocketAddress(host, port), 1_200)
+    raw.soTimeout = 2_000
+    if (!secure) return raw
     val trust = arrayOf<TrustManager>(object : X509TrustManager {
         override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
         override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
@@ -163,7 +268,10 @@ private fun openLgSocket(host: String, port: Int, secure: Boolean): Socket {
     })
     val context = SSLContext.getInstance("TLS")
     context.init(null, trust, SecureRandom())
-    return (context.socketFactory.createSocket(host, port) as SSLSocket).also { it.startHandshake() }
+    return (context.socketFactory.createSocket(raw, host, port, true) as SSLSocket).also {
+        it.soTimeout = 2_000
+        it.startHandshake()
+    }
 }
 
 private fun webSocketHandshake(host: String, port: Int, input: InputStream, output: OutputStream) {
@@ -192,6 +300,7 @@ private fun readHttpHeaders(input: InputStream): String {
 }
 
 private fun readUntil(
+    socket: Socket,
     input: InputStream,
     output: OutputStream,
     timeoutMs: Int,
@@ -199,8 +308,13 @@ private fun readUntil(
 ): Boolean {
     val deadline = System.currentTimeMillis() + timeoutMs
     while (System.currentTimeMillis() < deadline) {
-        val frame = readWsFrame(input, output) ?: return false
-        if (done(frame)) return true
+        socket.soTimeout = (deadline - System.currentTimeMillis()).toInt().coerceIn(250, 1_000)
+        val frame = try {
+            readWsFrame(input, output)
+        } catch (_: SocketTimeoutException) {
+            continue
+        } ?: return false
+        if (frame.isNotEmpty() && done(frame)) return true
     }
     return false
 }

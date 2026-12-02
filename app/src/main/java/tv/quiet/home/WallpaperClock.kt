@@ -1,12 +1,26 @@
 package tv.quiet.home
 
 val WALLPAPERS: List<Pair<String, String>> = listOf(
-    "coast.jpg" to "Foggy coast and pines",
-    "desert.jpg" to "Desert mesas at dusk",
-    "alpine.jpg" to "Alpine lake in the morning",
-    "redwood.jpg" to "Redwood grove",
-    "tide.jpg" to "Ocean at blue hour",
+    "coast.jpg" to "Rocky coast and clear water",
+    "desert.jpg" to "Desert dunes from above",
+    "alpine.jpg" to "Alpine lake and peaks",
+    "redwood.jpg" to "Pine forest and distant hills",
+    "tide.jpg" to "Waves on a rocky shore",
     "snow.jpg" to "Snowfield and ridgeline",
+    "canyon.jpg" to "River through a rugged canyon",
+    "waterfall.jpg" to "Waterfall in a green forest",
+    "meadow.jpg" to "Green hills and pastures",
+    "fjord.jpg" to "Green fjord and still water",
+    "clouds.jpg" to "Peaks above a sea of clouds",
+    "autumn.jpg" to "Forest in fall color",
+    "lagoon.jpg" to "Turquoise lagoon and limestone",
+    "glacier.jpg" to "Snowy alpine glacier",
+    "river.jpg" to "Wide river and forest",
+    "rainforest.jpg" to "Mist over rainforest canopy",
+    "savanna.jpg" to "African river and sandbars",
+    "lavender.jpg" to "Lavender fields under cloud",
+    "terraces.jpg" to "Rice terraces in a valley",
+    "island.jpg" to "Islands in a calm sea",
 )
 
 val WALLPAPER_INTERVALS_MIN: List<Int> = listOf(2, 5, 8, 15, 30, 60)
@@ -100,6 +114,23 @@ fun moveDockItem(items: List<String>, from: Int, to: Int): List<String> {
     val next = items.toMutableList()
     next.add(to, next.removeAt(from))
     return next
+}
+
+/**
+ * Tile that should keep the cursor after a dock edit.
+ * A move stays on the same package. A removal stays on the tile that slides into
+ * that spot, or the last remaining tile. Null means the dock row itself is gone.
+ */
+fun dockFocusAfterEdit(dock: List<String>, packageName: String): String? {
+    if (packageName in dock) return packageName
+    return null
+}
+
+fun dockFocusAfterRemove(dock: List<String>, removed: String): String? {
+    val index = dock.indexOf(removed)
+    if (index < 0) return dock.firstOrNull()
+    val remaining = dock.filterNot { it == removed }
+    return remaining.getOrNull(index) ?: remaining.lastOrNull()
 }
 
 fun seedDock(installed: Collection<String>, limit: Int = DOCK_LIMIT): List<String> {

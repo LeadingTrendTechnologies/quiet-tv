@@ -4,7 +4,7 @@ A small home screen for a Google TV you own, and a backup tool that turns off ma
 
 Quiet is a clock, a rotating nature photograph, and a dock. The dock stays empty until you pick the apps. Nothing on the television is removed. Every package this tool turns off can be turned back on.
 
-Version 1.15.0. Everything for the TV lives in `code/tv`. Run the commands below from that directory.
+Version 1.15.10. Everything for the TV lives in `code/tv`. Run the commands below from that directory.
 
 ![Quiet, a clock and a dock over an alpine lake. This is a design preview, not a photograph of a TV.](design/home-preview.png)
 
@@ -100,11 +100,11 @@ Packages whose names merely look like ads are put on the checklist. They are not
 
 OK opens the focused app. Hold OK, or the Menu key, to pin or unpin. Up opens the full list. Back closes it. The dock holds 12 apps, added at the end.
 
-The wallpaper changes on its own. Coast, desert, alpine lake, redwood, tide, and snow, crossfading. The default is every 8 minutes. In the app list, focus **Wallpaper** and press left or right (2, 5, 8, 15, 30, or 60 minutes). The clock follows the TV's 12-hour or 24-hour setting.
+The wallpaper changes on its own, crossfading through twenty landscapes: coast, desert, alpine lake, redwood, tide, snow, canyon, waterfall, meadow, fjord, clouds, autumn, lagoon, glacier, river, rainforest, savanna, lavender, terraces, and island. The default is every 8 minutes. In the app list, focus **Wallpaper** and press left or right (2, 5, 8, 15, 30, or 60 minutes). The clock follows the TV's 12-hour or 24-hour setting.
 
 ## Build
 
-From `code/tv`, `dist/quiet-home.apk` is the sideload build. Rebuilding needs an Android SDK with platform 35:
+From `code/tv`, `dist/quiet-home.apk` is the sideload build. It stays on this machine and is not committed, because the file is too large for GitHub. The published binary comes from the GitHub Release. Rebuilding needs an Android SDK with platform 35:
 
 ```sh
 echo "sdk.dir=$ANDROID_HOME" > local.properties

@@ -2,9 +2,9 @@
 <resources>
     <string name="app_name">Quiet</string>
     <string name="choose_title">Choose the apps on your dock</string>
-    <string name="choose_body">Quiet stays empty until you pick. Press OK twice on an app to pin it.</string>
+    <string name="choose_body">Quiet stays empty until you pick. Hold Select on an app to pin it.</string>
     <string name="choose_button">Choose apps</string>
-    <string name="hint">OK opens    ·    Hold OK to move    ·    Up for Home, Apps, Input, and Wi-Fi</string>
+    <string name="hint">OK opens    ·    Hold OK to move    ·    Up for Home, Apps, Settings, and Wi-Fi</string>
     <string name="hint_move">Left and right move it    ·    OK places it    ·    Down removes it</string>
     <string name="tab_home">Home</string>
     <string name="tab_live">Live</string>
@@ -12,11 +12,15 @@
     <string name="tab_channels">Channels</string>
     <string name="channels_pick_title">Choose the app for local channels</string>
     <string name="channels_pick_hint">OK sets it. Channels opens it when this TV has no stations.</string>
+    <string name="channels_opening">Opening channels</string>
+    <string name="channels_allow">Press Allow on the TV</string>
     <string name="channels_failed">Couldn\'t play that station.</string>
     <string name="channels_locked">This station is locked.</string>
     <string name="tab_input">Input</string>
+    <string name="tab_settings">Settings</string>
     <string name="input_empty">No other inputs</string>
     <string name="input_failed">Couldn\'t switch to that input.</string>
+    <string name="settings_failed">Couldn\'t open settings.</string>
     <string name="wifi_off">Wi-Fi off</string>
     <string name="wifi_none">No Wi-Fi</string>
     <string name="wifi_on">Wi-Fi</string>
@@ -28,7 +32,7 @@
     <string name="live_loading">Checking what\'s on…</string>
     <string name="live_failed">Couldn\'t read the live guide.</string>
     <string name="library_title">Apps</string>
-    <string name="library_hint">OK opens an app. Press OK twice to pin or unpin it. Hold OK to uninstall. Back clears a search, then closes.</string>
+    <string name="library_hint">Select opens an app    ·    Hold Select to pin or unpin it    ·    Press Select twice to uninstall    ·    Back clears a search, then closes</string>
     <string name="search_hint">Say or type an app</string>
     <string name="search_prompt">Say an app name</string>
     <string name="search_empty">No apps match.</string>

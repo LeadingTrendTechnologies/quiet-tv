@@ -83,4 +83,28 @@ class DeviceControlsTest {
             presentSources(listed).map { it.label },
         )
     }
+
+    @Test
+    fun channelsInputIsTheAntennaOrCableTuner() {
+        val inputs = listOf(
+            ListedInput("com.tcl.tvinput/.TvPassThroughService/HW15", TvInputInfo.TYPE_HDMI, "HDMI 1"),
+            ListedInput("com.tcl.tvinput/.TunerInputService/HW2", 0, "Antenna TV"),
+            ListedInput("tv.pluto.android/com.paramount.android.pplus.feature.tif.impl.service.TifService", 0, "Pluto TV"),
+        )
+        assertEquals("com.tcl.tvinput/.TunerInputService/HW2", broadcastInput(inputs)?.id)
+        assertEquals(
+            "CABLE",
+            broadcastInput(
+                listOf(
+                    ListedInput("HDMI_1", TvInputInfo.TYPE_HDMI, "HDMI 1"),
+                    ListedInput("CABLE", 0, "Antenna/Cable"),
+                ),
+            )?.id,
+        )
+        assertNull(
+            broadcastInput(
+                listOf(ListedInput("com.tcl.tvinput/.TvPassThroughService/HW15", TvInputInfo.TYPE_HDMI, "HDMI 1")),
+            ),
+        )
+    }
 }

@@ -1,6 +1,8 @@
 package tv.quiet.home
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WallpaperIndexTest {
@@ -57,6 +59,18 @@ class WallpaperIndexTest {
     }
 
     @Test
+    fun dockEditKeepsFocusOnTheRow() {
+        val dock = listOf("a", "b", "c")
+        assertEquals("b", dockFocusAfterEdit(moveDockItem(dock, 1, 0), "b"))
+        assertEquals("b", dockFocusAfterEdit(moveDockItem(dock, 1, 2), "b"))
+        assertEquals("c", dockFocusAfterRemove(dock, "b"))
+        assertEquals("b", dockFocusAfterRemove(dock, "c"))
+        assertEquals("b", dockFocusAfterRemove(listOf("a", "b"), "a"))
+        assertNull(dockFocusAfterRemove(listOf("a"), "a"))
+        assertEquals("a", dockFocusAfterRemove(dock, "missing"))
+    }
+
+    @Test
     fun channelsTileAppendsOnceAndKeepsItsPlace() {
         assertEquals(listOf("a", CHANNELS_DOCK_ID), withChannelsTile(listOf("a")))
         assertEquals(listOf(CHANNELS_DOCK_ID, "a"), withChannelsTile(listOf(CHANNELS_DOCK_ID, "a")))
@@ -83,6 +97,16 @@ class WallpaperIndexTest {
         assertEquals("coast.mp4", backdropClip("coast.jpg"))
         assertEquals("snow.mp4", backdropClip("snow.jpg"))
         assertEquals("coast.mp4", backdropClip("coast"))
+    }
+
+    @Test
+    fun wallpaperCatalogHasTwentyUniqueClips() {
+        assertEquals(20, WALLPAPERS.size)
+        val stems = WALLPAPERS.map { it.first.substringBeforeLast('.') }
+        assertEquals(stems.size, stems.toSet().size)
+        val clips = WALLPAPERS.map { backdropClip(it.first) }
+        assertEquals(clips.size, clips.toSet().size)
+        clips.forEach { clip -> assertTrue(clip.endsWith(".mp4")) }
     }
 
     @Test

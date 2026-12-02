@@ -11,3 +11,4 @@ captures/
 backups/*
 !backups/.gitkeep
 .DS_Store
+dist/*.apk

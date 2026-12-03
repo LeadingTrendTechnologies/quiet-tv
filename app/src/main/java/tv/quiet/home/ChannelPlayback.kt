@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,6 +34,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -113,20 +116,35 @@ fun LocalStationRow(
         delay(40)
         runCatching { first.requestFocus() }
     }
-    Box(
+    Column(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = 40.dp, vertical = 36.dp)
-            .horizontalScroll(rememberScrollState()),
-        contentAlignment = Alignment.BottomStart,
+            .padding(horizontal = 48.dp, vertical = 36.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            stations.forEachIndexed { index, station ->
-                StationTile(
-                    station = station,
-                    onClick = { onOpen(station) },
-                    modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
-                )
+        androidx.compose.foundation.text.BasicText(
+            text = stringResource(R.string.tab_channels),
+            style = TextStyle(
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Medium,
+                shadow = Shadow(Color.Black.copy(alpha = 0.55f), blurRadius = 8f),
+            ),
+        )
+        Spacer(Modifier.height(12.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            contentAlignment = Alignment.BottomStart,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                stations.forEachIndexed { index, station ->
+                    StationTile(
+                        station = station,
+                        onClick = { onOpen(station) },
+                        modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
+                    )
+                }
             }
         }
     }
@@ -139,7 +157,6 @@ private fun StationTile(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val number = station.number.ifBlank { station.name }
     val title = station.title.ifBlank { station.name }
     Column(modifier.width(220.dp)) {
         Box(
@@ -157,21 +174,20 @@ private fun StationTile(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             Column(Modifier.align(Alignment.BottomStart)) {
+                if (station.number.isNotBlank()) {
+                    androidx.compose.foundation.text.BasicText(
+                        text = station.number,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium),
+                    )
+                }
                 androidx.compose.foundation.text.BasicText(
                     text = title,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium),
+                    style = TextStyle(color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium),
                 )
-                val detail = listOf(number, station.name).filter { it.isNotBlank() }.distinct().joinToString("  ")
-                if (station.title.isNotBlank() && detail.isNotBlank()) {
-                    androidx.compose.foundation.text.BasicText(
-                        text = detail,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(color = Color(0xD9FFFFFF), fontSize = 14.sp),
-                    )
-                }
             }
         }
     }

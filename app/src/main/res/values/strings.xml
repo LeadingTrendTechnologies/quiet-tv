@@ -2,10 +2,18 @@
 <resources>
     <string name="app_name">Quiet</string>
     <string name="choose_title">Choose the apps on your dock</string>
-    <string name="choose_body">Quiet stays empty until you pick. Hold Select on an app to pin it.</string>
+    <string name="choose_body">Quiet stays empty until you pick. Hold OK on an app and choose Pin.</string>
     <string name="choose_button">Choose apps</string>
-    <string name="hint">OK opens    ·    Hold OK to move    ·    Up for Home, Apps, Settings, and Wi-Fi</string>
-    <string name="hint_move">Left and right move it    ·    OK places it    ·    Down removes it</string>
+    <string name="hint">Press OK to open. Hold OK for more.</string>
+    <string name="hint_move">Left and right to move. OK to place. Down to remove.</string>
+    <string name="menu">Menu</string>
+    <string name="following">Following</string>
+    <string name="action_move">Move</string>
+    <string name="action_remove">Remove</string>
+    <string name="action_choose">Choose app</string>
+    <string name="action_pin">Pin</string>
+    <string name="action_unpin">Unpin</string>
+    <string name="idle_title">Idle</string>
     <string name="tab_home">Home</string>
     <string name="tab_live">Live</string>
     <string name="tab_apps">Apps</string>
@@ -32,10 +40,11 @@
     <string name="live_loading">Checking what\'s on…</string>
     <string name="live_failed">Couldn\'t read the live guide.</string>
     <string name="library_title">Apps</string>
-    <string name="library_hint">Select opens an app    ·    Hold Select to pin or unpin it    ·    Press Select twice to uninstall    ·    Back clears a search, then closes</string>
-    <string name="search_hint">Say or type an app</string>
+    <string name="search_hint">Search apps</string>
     <string name="search_prompt">Say an app name</string>
     <string name="search_empty">No apps match.</string>
+    <string name="search_play">Search Google Play for %1$s</string>
+    <string name="play_failed">Couldn\'t open the Play Store.</string>
     <string name="voice_unavailable">Voice search isn\'t available on this TV. Type the name instead.</string>
     <string name="uninstall">Uninstall</string>
     <string name="uninstall_title">Uninstall %1$s?</string>
@@ -46,7 +55,6 @@
     <string name="wallpaper_every">Wallpaper</string>
     <string name="sports">Sports</string>
     <string name="sports_title">Sports</string>
-    <string name="sports_hint">OK follows a team. Back returns to apps.</string>
     <string name="sports_loading">Loading teams…</string>
     <string name="sports_failed">Couldn\'t load teams.</string>
     <string name="sports_empty">No teams in this list.</string>
@@ -66,6 +74,7 @@
     <string name="empty_dock">Nothing pinned yet</string>
     <string name="all_apps">Apps</string>
     <string name="pinned">Pinned</string>
+    <string name="update_installing">Updating</string>
     <string name="update_allow">Press OK to allow Quiet to install updates</string>
     <string name="update_allow_failed">Couldn\'t open the install permission screen.</string>
 </resources>

@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (isHomeIntent(intent)) homeArrivals++
+        if (isHomeIntent(intent) && !updateVisual.value.active) homeArrivals++
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
             event.action == KeyEvent.ACTION_DOWN &&
             event.repeatCount == 0
         ) {
-            homeArrivals++
+            if (!updateVisual.value.active) homeArrivals++
             return true
         }
         if (gear.sonos && shouldNudgeVolume(event.keyCode, event.action, event.repeatCount, SystemClock.uptimeMillis(), lastVolumeMs)) {

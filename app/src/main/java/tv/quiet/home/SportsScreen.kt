@@ -2,6 +2,8 @@
 
 package tv.quiet.home
 
+import androidx.compose.foundation.Canvas
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -38,6 +41,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -105,6 +112,7 @@ fun SportsScreen(
     onFollowed: (List<String>) -> Unit,
     onClose: () -> Unit,
 ) {
+    BackHandler(onBack = onClose)
     var leagueIndex by remember { mutableIntStateOf(0) }
     var conferenceIndex by remember { mutableIntStateOf(0) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -113,10 +121,22 @@ fun SportsScreen(
     var conferences by remember { mutableStateOf<List<SportsConference>>(emptyList()) }
     val league = SPORT_LEAGUES[leagueIndex]
     val leagueFocus = remember { List(SPORT_LEAGUES.size) { FocusRequester() } }
+    var known by remember { mutableStateOf<Map<String, SportsTeam>>(emptyMap()) }
+    val followedLeagues = remember(followed) { followed.map { it.substringBefore(':') }.distinct() }
 
     LaunchedEffect(Unit) {
         delay(40)
         runCatching { leagueFocus[0].requestFocus() }
+    }
+    LaunchedEffect(followedLeagues) {
+        val loaded = withContext(Dispatchers.IO) {
+            followedLeagues.mapNotNull { id ->
+                val item = SPORT_LEAGUES.firstOrNull { it.id == id } ?: return@mapNotNull null
+                runCatching { SportsCatalog.conferences(item) }.getOrNull()
+            }.flatten()
+        }
+        val teams = loaded.flatMap { it.teams }.associateBy { it.key }
+        if (teams.isNotEmpty()) known = known + teams
     }
     LaunchedEffect(leagueIndex, attempt) {
         conferenceIndex = 0
@@ -134,36 +154,62 @@ fun SportsScreen(
         }
         loading = false
     }
+    LaunchedEffect(conferences) {
+        val teams = conferences.flatMap { it.teams }.associateBy { it.key }
+        if (teams.isNotEmpty()) known = known + teams
+    }
 
     val showConferences = conferences.any { it.name.isNotBlank() }
     val selectedConference = conferences.getOrNull(conferenceIndex.coerceAtMost(conferences.lastIndex.coerceAtLeast(0)))
-    val teams = selectedConference?.teams.orEmpty()
+    val teams = selectedConference?.teams.orEmpty().sortedWith(
+        compareBy<SportsTeam> { if (it.key in followed) 0 else 1 }.thenBy { it.name.lowercase() },
+    )
+    val followedTeams = followed.mapNotNull { known[it] }.distinctBy { it.key }
 
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .padding(horizontal = 48.dp, vertical = 32.dp),
+            .background(Color.Black.copy(alpha = 0.45f))
+            .padding(36.dp),
     ) {
-        Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    androidx.compose.foundation.text.BasicText(
-                        text = stringResource(R.string.sports_title),
-                        style = TextStyle(
-                            color = Ink,
-                            fontFamily = Inter,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 28.sp,
-                        ),
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    androidx.compose.foundation.text.BasicText(
-                        text = stringResource(R.string.sports_hint),
-                        style = TextStyle(color = InkMuted, fontFamily = Inter, fontSize = 15.sp),
-                    )
+        Column(
+            Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(28.dp))
+                .background(Color(0xD0101012))
+                .padding(horizontal = 28.dp, vertical = 24.dp),
+        ) {
+            androidx.compose.foundation.text.BasicText(
+                text = stringResource(R.string.sports_title),
+                style = TextStyle(
+                    color = Ink,
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 28.sp,
+                ),
+            )
+            if (followedTeams.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                androidx.compose.foundation.text.BasicText(
+                    text = stringResource(R.string.following),
+                    style = TextStyle(
+                        color = InkMuted,
+                        fontFamily = Inter,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp,
+                    ),
+                )
+                Spacer(Modifier.height(8.dp))
+                ChipRow {
+                    followedTeams.forEach { team ->
+                        TeamChip(
+                            team = team,
+                            followed = true,
+                            onClick = { onFollowed(followed.filterNot { it == team.key }) },
+                            modifier = Modifier.width(220.dp),
+                        )
+                    }
                 }
-                SportsTextButton(stringResource(R.string.done), onClose)
             }
             Spacer(Modifier.height(18.dp))
             ChipRow {
@@ -318,13 +364,9 @@ private fun TeamChip(
             )
         }
         if (followed) {
-            Box(
-                Modifier
-                    .padding(start = 8.dp)
-                    .width(8.dp)
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(99.dp))
-                    .background(if (focused) Color.Black else Ink),
+            MarkCheck(
+                color = if (focused) Color.Black else Ink,
+                modifier = Modifier.padding(start = 10.dp).size(16.dp),
             )
         }
     }
@@ -408,5 +450,22 @@ private fun SportsTextButton(text: String, onClick: () -> Unit) {
                 fontSize = 15.sp,
             ),
         )
+    }
+}
+
+@Composable
+internal fun MarkCheck(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = Stroke(
+            width = 2.dp.toPx(),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        )
+        val path = Path().apply {
+            moveTo(size.width * 0.18f, size.height * 0.52f)
+            lineTo(size.width * 0.42f, size.height * 0.78f)
+            lineTo(size.width * 0.84f, size.height * 0.28f)
+        }
+        drawPath(path, color, style = stroke)
     }
 }

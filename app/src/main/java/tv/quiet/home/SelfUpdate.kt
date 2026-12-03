@@ -8,12 +8,20 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 
 internal const val UPDATE_VERSION_URL =
     "https://github.com/LeadingTrendTechnologies/quiet-tv/releases/latest/download/version.json"
@@ -21,9 +29,7 @@ internal const val UPDATE_APK_URL =
     "https://github.com/LeadingTrendTechnologies/quiet-tv/releases/latest/download/quiet-home.apk"
 
 internal const val UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
-internal const val UPDATE_FIRST_CHECK_DELAY_MS = 15_000L
 internal const val UPDATE_PROMPT_DELAY_MS = 2_000L
-internal const val UPDATE_APPLY_DELAY_MS = 5_000L
 
 private const val UPDATE_APK_NAME = "quiet-update.apk"
 private const val UPDATE_STAMP_NAME = "quiet-update.code"
@@ -37,6 +43,45 @@ internal sealed class UpdateCheck {
     data object Current : UpdateCheck()
     data object Failed : UpdateCheck()
     data class Ready(val update: DownloadedUpdate) : UpdateCheck()
+}
+
+internal enum class UpdatePhase {
+    Download,
+    Session,
+    Install,
+}
+
+internal data class UpdateVisual(
+    val active: Boolean = false,
+    val fraction: Float? = null,
+)
+
+internal val updateVisual = MutableStateFlow(UpdateVisual())
+
+internal val updateFailed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+private val installInFlight = AtomicBoolean(false)
+
+internal fun updateFraction(phase: UpdatePhase, completed: Long, total: Long): Float? {
+    if (total <= 0L) return null
+    val ratio = (completed.toDouble() / total.toDouble()).coerceIn(0.0, 1.0)
+    val start: Double
+    val end: Double
+    when (phase) {
+        UpdatePhase.Download -> {
+            start = 0.0
+            end = 0.80
+        }
+        UpdatePhase.Session -> {
+            start = 0.80
+            end = 0.95
+        }
+        UpdatePhase.Install -> {
+            start = 0.95
+            end = 1.0
+        }
+    }
+    return (start + (end - start) * ratio).toFloat()
 }
 
 private val VERSION_CODE = Regex(""""versionCode"\s*:\s*(\d+)""")
@@ -88,30 +133,28 @@ internal fun canApplyUpdate(
     idlePickerOpen: Boolean,
     playing: Boolean,
     movingDock: Boolean,
-    clockOnly: Boolean,
-    idleEnabled: Boolean,
 ): Boolean {
-    if (!homeIsClear(
-            homeStarted,
-            onHomeShelf,
-            libraryOpen,
-            sportsOpen,
-            inputsOpen,
-            channelsOpen,
-            stationsOpen,
-            idlePickerOpen,
-            playing,
-            movingDock,
-        )
-    ) {
-        return false
-    }
-    return clockOnly || !idleEnabled
+    return homeIsClear(
+        homeStarted,
+        onHomeShelf,
+        libraryOpen,
+        sportsOpen,
+        inputsOpen,
+        channelsOpen,
+        stationsOpen,
+        idlePickerOpen,
+        playing,
+        movingDock,
+    )
 }
 
-internal fun checkForUpdate(context: Context): UpdateCheck {
+internal suspend fun checkForUpdate(
+    context: Context,
+    reveal: () -> Boolean = { false },
+    onProgress: (Float?) -> Unit = {},
+): UpdateCheck {
     val body = try {
-        httpText(UPDATE_VERSION_URL)
+        withContext(Dispatchers.IO) { httpText(UPDATE_VERSION_URL) }
     } catch (_: IOException) {
         return UpdateCheck.Failed
     }
@@ -122,29 +165,51 @@ internal fun checkForUpdate(context: Context): UpdateCheck {
         return UpdateCheck.Failed
     }
     if (!isNewerRelease(remote.versionCode, installed)) {
-        clearUpdateFiles(context)
+        withContext(Dispatchers.IO) { clearUpdateFiles(context) }
         return UpdateCheck.Current
     }
-    val dest = updateApk(context)
-    val stamp = updateStamp(context)
-    val stamped = stamp.takeIf { it.isFile }?.readText()?.trim()
-    if (dest.isFile && dest.length() > 0L && stamped == remote.versionCode.toString()) {
-        return UpdateCheck.Ready(DownloadedUpdate(dest, remote))
+    val showing = reveal()
+    val ready = withContext(Dispatchers.IO) {
+        val dest = updateApk(context)
+        val stamp = updateStamp(context)
+        val stamped = stamp.takeIf { it.isFile }?.readText()?.trim()
+        if (dest.isFile && dest.length() > 0L && stamped == remote.versionCode.toString()) {
+            return@withContext DownloadedUpdate(dest, remote)
+        }
+        null
     }
+    if (ready != null) {
+        if (showing) onProgress(updateFraction(UpdatePhase.Session, 0, 1))
+        return UpdateCheck.Ready(ready)
+    }
+    if (showing) onProgress(null)
     val partial = File(context.cacheDir, "$UPDATE_APK_NAME.partial")
     try {
-        httpToFile(UPDATE_APK_URL, partial)
+        withContext(Dispatchers.IO) {
+            httpToFile(UPDATE_APK_URL, partial) { fraction ->
+                if (showing) onProgress(fraction)
+            }
+        }
     } catch (_: IOException) {
         partial.delete()
         return UpdateCheck.Failed
     }
+    val stored = withContext(Dispatchers.IO) {
+        storeDownload(context, partial, remote)
+    }
+    return if (stored == null) UpdateCheck.Failed else UpdateCheck.Ready(stored)
+}
+
+private fun storeDownload(context: Context, partial: File, remote: RemoteVersion): DownloadedUpdate? {
+    val dest = updateApk(context)
+    val stamp = updateStamp(context)
     if (partial.length() <= 0L) {
         partial.delete()
-        return UpdateCheck.Failed
+        return null
     }
     if (dest.exists() && !dest.delete()) {
         partial.delete()
-        return UpdateCheck.Failed
+        return null
     }
     if (!partial.renameTo(dest)) {
         try {
@@ -152,11 +217,11 @@ internal fun checkForUpdate(context: Context): UpdateCheck {
             partial.delete()
         } catch (_: IOException) {
             partial.delete()
-            return UpdateCheck.Failed
+            return null
         }
     }
     stamp.writeText(remote.versionCode.toString())
-    return UpdateCheck.Ready(DownloadedUpdate(dest, remote))
+    return DownloadedUpdate(dest, remote)
 }
 
 internal fun installedVersionCode(context: Context): Long {
@@ -188,18 +253,34 @@ internal fun installPermissionIntent(context: Context): Intent {
     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 }
 
-internal fun commitSelfUpdate(context: Context, apk: File) {
+internal fun commitSelfUpdate(
+    context: Context,
+    apk: File,
+    onProgress: (Float?) -> Unit = {},
+): Boolean {
     if (!apk.isFile || apk.length() <= 0L) throw IOException("update apk is missing")
+    if (!installInFlight.compareAndSet(false, true)) return false
     val silent = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     try {
-        commitSession(context, apk, silent)
-    } catch (error: SecurityException) {
-        if (!silent) throw error
-        commitSession(context, apk, userActionNotRequired = false)
+        try {
+            commitSession(context, apk, silent, onProgress)
+        } catch (error: SecurityException) {
+            if (!silent) throw error
+            commitSession(context, apk, userActionNotRequired = false, onProgress)
+        }
+        return true
+    } catch (error: Exception) {
+        installInFlight.set(false)
+        throw error
     }
 }
 
-private fun commitSession(context: Context, apk: File, userActionNotRequired: Boolean) {
+private fun commitSession(
+    context: Context,
+    apk: File,
+    userActionNotRequired: Boolean,
+    onProgress: (Float?) -> Unit,
+) {
     val installer = context.packageManager.packageInstaller
     val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
         setAppPackageName(context.packageName)
@@ -210,12 +291,17 @@ private fun commitSession(context: Context, apk: File, userActionNotRequired: Bo
     }
     val sessionId = installer.createSession(params)
     val session = installer.openSession(sessionId)
+    var watcher: PackageInstaller.SessionCallback? = null
     try {
         session.openWrite("base.apk", 0, apk.length()).use { output ->
-            apk.inputStream().use { input -> input.copyTo(output) }
+            apk.inputStream().use { input ->
+                copyWithProgress(input, output, apk.length(), UpdatePhase.Session, onProgress)
+            }
             output.flush()
             session.fsync(output)
         }
+        watcher = watchInstall(context, sessionId, onProgress)
+        onProgress(updateFraction(UpdatePhase.Install, 0, 1))
         val callback = Intent(context, UpdateResultReceiver::class.java).setPackage(context.packageName)
         var flags = PendingIntent.FLAG_UPDATE_CURRENT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -224,6 +310,7 @@ private fun commitSession(context: Context, apk: File, userActionNotRequired: Bo
         val pending = PendingIntent.getBroadcast(context, sessionId, callback, flags)
         session.commit(pending.intentSender)
     } catch (error: Exception) {
+        watcher?.let { runCatching { installer.unregisterSessionCallback(it) } }
         runCatching { session.abandon() }
         throw error
     } finally {
@@ -231,12 +318,44 @@ private fun commitSession(context: Context, apk: File, userActionNotRequired: Bo
     }
 }
 
+private fun watchInstall(
+    context: Context,
+    sessionId: Int,
+    onProgress: (Float?) -> Unit,
+): PackageInstaller.SessionCallback {
+    val installer = context.packageManager.packageInstaller
+    val callback = object : PackageInstaller.SessionCallback() {
+        override fun onCreated(id: Int) = Unit
+
+        override fun onBadgingChanged(id: Int) = Unit
+
+        override fun onActiveChanged(id: Int, active: Boolean) = Unit
+
+        override fun onProgressChanged(id: Int, progress: Float) {
+            if (id != sessionId) return
+            val completed = (progress.coerceIn(0f, 1f) * 1000).toLong()
+            onProgress(updateFraction(UpdatePhase.Install, completed, 1000))
+        }
+
+        override fun onFinished(id: Int, success: Boolean) {
+            if (id == sessionId) runCatching { installer.unregisterSessionCallback(this) }
+        }
+    }
+    installer.registerSessionCallback(callback, Handler(Looper.getMainLooper()))
+    return callback
+}
+
 class UpdateResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> launchConfirm(context, intent)
             PackageInstaller.STATUS_SUCCESS -> clearUpdateFiles(context)
-            else -> clearUpdateFiles(context)
+            else -> {
+                clearUpdateFiles(context)
+                installInFlight.set(false)
+                updateVisual.value = UpdateVisual()
+                updateFailed.tryEmit(Unit)
+            }
         }
     }
 }
@@ -281,17 +400,57 @@ private fun httpText(url: String): String {
     }
 }
 
-private fun httpToFile(url: String, dest: File) {
+private fun httpToFile(url: String, dest: File, onProgress: (Float?) -> Unit) {
     val connection = open(url)
     try {
         if (connection.responseCode != HttpURLConnection.HTTP_OK) {
             throw IOException("HTTP ${connection.responseCode}")
         }
+        val total = connection.contentLengthLong
         dest.outputStream().use { output ->
-            connection.inputStream.use { input -> input.copyTo(output) }
+            connection.inputStream.use { input ->
+                copyWithProgress(input, output, total, UpdatePhase.Download, onProgress)
+            }
         }
     } finally {
         connection.disconnect()
+    }
+}
+
+private fun copyWithProgress(
+    input: InputStream,
+    output: OutputStream,
+    total: Long,
+    phase: UpdatePhase,
+    onProgress: (Float?) -> Unit,
+) {
+    val pump = ProgressPump(onProgress)
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    var copied = 0L
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        output.write(buffer, 0, count)
+        copied += count
+        pump.report(phase, copied, total)
+    }
+}
+
+private class ProgressPump(private val onProgress: (Float?) -> Unit) {
+    private var last = Float.NaN
+
+    fun report(phase: UpdatePhase, copied: Long, total: Long) {
+        val fraction = updateFraction(phase, copied, total)
+        if (fraction == null) {
+            if (!last.isNaN()) return
+            last = -1f
+            onProgress(null)
+            return
+        }
+        if (last.isNaN() || last < 0f || fraction - last >= 0.01f || fraction >= 0.999f) {
+            last = fraction
+            onProgress(fraction)
+        }
     }
 }
 

@@ -118,7 +118,7 @@ cp app/build/outputs/apk/release/app-release.apk dist/quiet-home.apk
 
 A TV on another Wi-Fi installs a newer Quiet by itself once this build is already on it. Saving a file does not push anything. You publish a release, and the TV downloads it over the internet.
 
-Install this version once the way you do now: `./quiet run` from a computer on that TV's Wi-Fi, or sideload `dist/quiet-home.apk`. The first time an update is waiting, the home screen can ask you to press OK so Quiet is allowed to install updates. That switch is once per TV. After it is on, a later release installs while the clock is up and nothing is playing. Android 12 and newer do that without another button. Older TVs show the system "Update Quiet?" screen; press OK on the remote. The dock and other settings stay, because the new APK is signed with the same key.
+Install this version once the way you do now: `./quiet run` from a computer on that TV's Wi-Fi, or sideload `dist/quiet-home.apk`. The first time an update is waiting, the home screen can ask you to press OK so Quiet is allowed to install updates. That switch is once per TV. After it is on, a later release installs when the home screen comes up. Quiet shows "Updating" with a progress bar while it downloads and installs, and the remote waits, except volume. It does not wait for the clock to be alone. Android 12 and newer do that without another button. Older TVs show the system "Update Quiet?" screen; press OK on the remote. The dock and other settings stay, because the new APK is signed with the same key.
 
 To send a build to every TV:
 
@@ -135,7 +135,7 @@ From this computer, the same upload is:
 
 Install the GitHub CLI once if that command says it is missing: `brew install gh`, then `gh auth login`.
 
-The release puts `version.json` and `quiet-home.apk` at `https://github.com/LeadingTrendTechnologies/quiet-tv/releases/latest/download/`. Quiet checks that address when the home screen opens, then about once a day while it stays open.
+The release puts `version.json` and `quiet-home.apk` at `https://github.com/LeadingTrendTechnologies/quiet-tv/releases/latest/download/`. Quiet checks that address when the home screen comes up, then about once a day while it stays open.
 
 Python checks, with no TV required:
 

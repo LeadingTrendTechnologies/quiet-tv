@@ -2,6 +2,7 @@ package tv.quiet.home
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppSearchTest {
@@ -67,5 +68,25 @@ class AppSearchTest {
         val match = matchAppQuery("Netflix.", apps)
         assertEquals(netflix, match.launch)
         assertEquals("Netflix", match.query)
+    }
+
+    @Test
+    fun playSearchOpensTheStoreForTheCleanedName() {
+        val targets = playStoreSearchTargets("open Netflix.")
+        assertEquals("market://search?q=Netflix", targets[0])
+        assertEquals("https://play.google.com/store/search?q=Netflix&c=apps", targets[1])
+    }
+
+    @Test
+    fun playSearchEncodesSpaces() {
+        assertEquals(
+            "market://search?q=Pluto%20TV",
+            playStoreSearchTargets("start Pluto TV")[0],
+        )
+    }
+
+    @Test
+    fun blankPlaySearchHasNoIntent() {
+        assertTrue(playStoreSearchTargets("   ").isEmpty())
     }
 }

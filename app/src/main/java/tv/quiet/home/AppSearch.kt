@@ -1,6 +1,7 @@
 package tv.quiet.home
 
 import android.content.Intent
+import android.net.Uri
 import android.speech.RecognizerIntent
 
 data class AppQueryMatch(
@@ -30,6 +31,30 @@ fun matchAppQuery(raw: String, apps: List<TvApp>): AppQueryMatch {
     val exact = shown.filter { it.label.lowercase() == needle }
     val launch = if (exact.size == 1) exact[0] else null
     return AppQueryMatch(query, launch, shown)
+}
+
+private const val PLAY_STORE_PACKAGE = "com.android.vending"
+
+/**
+ * Play Store search for the cleaned query. The market link is first. The https
+ * link is the fallback when a TV's store ignores market://.
+ */
+fun playStoreSearchTargets(raw: String): List<String> {
+    val text = appSearchText(raw)
+    if (text.isEmpty()) return emptyList()
+    val encoded = java.net.URLEncoder.encode(text, Charsets.UTF_8).replace("+", "%20")
+    return listOf(
+        "market://search?q=$encoded",
+        "https://play.google.com/store/search?q=$encoded&c=apps",
+    )
+}
+
+fun playStoreSearchIntents(raw: String): List<Intent> {
+    return playStoreSearchTargets(raw).map { target ->
+        Intent(Intent.ACTION_VIEW, Uri.parse(target))
+            .setPackage(PLAY_STORE_PACKAGE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
 }
 
 fun voiceSearchIntent(prompt: String): Intent {

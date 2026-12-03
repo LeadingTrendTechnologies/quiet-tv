@@ -41,23 +41,7 @@ class SelfUpdateTest {
     }
 
     @Test
-    fun installWaitsUntilTheClockIsAlone() {
-        assertFalse(
-            canApplyUpdate(
-                homeStarted = true,
-                onHomeShelf = true,
-                libraryOpen = false,
-                sportsOpen = false,
-                inputsOpen = false,
-                channelsOpen = false,
-                stationsOpen = false,
-                idlePickerOpen = false,
-                playing = false,
-                movingDock = false,
-                clockOnly = false,
-                idleEnabled = true,
-            ),
-        )
+    fun installsOnAClearShelfAtWake() {
         assertTrue(
             canApplyUpdate(
                 homeStarted = true,
@@ -70,10 +54,21 @@ class SelfUpdateTest {
                 idlePickerOpen = false,
                 playing = false,
                 movingDock = false,
-                clockOnly = true,
-                idleEnabled = true,
             ),
         )
+    }
+
+    @Test
+    fun progressSpansDownloadSessionAndInstall() {
+        assertEquals(0f, updateFraction(UpdatePhase.Download, 0, 100))
+        assertEquals(0.4f, updateFraction(UpdatePhase.Download, 50, 100)!!, 0.0001f)
+        assertEquals(0.8f, updateFraction(UpdatePhase.Download, 100, 100)!!, 0.0001f)
+        assertEquals(0.8f, updateFraction(UpdatePhase.Session, 0, 100)!!, 0.0001f)
+        assertEquals(0.95f, updateFraction(UpdatePhase.Session, 100, 100)!!, 0.0001f)
+        assertEquals(0.95f, updateFraction(UpdatePhase.Install, 0, 100)!!, 0.0001f)
+        assertEquals(1f, updateFraction(UpdatePhase.Install, 100, 100)!!, 0.0001f)
+        assertNull(updateFraction(UpdatePhase.Download, 10, 0))
+        assertNull(updateFraction(UpdatePhase.Download, 10, -1))
     }
 
     @Test
@@ -82,26 +77,6 @@ class SelfUpdateTest {
         assertFalse(clear(libraryOpen = true))
         assertFalse(clear(stationsOpen = true))
         assertTrue(clear())
-    }
-
-    @Test
-    fun idleOffStillUpdatesOnAClearHome() {
-        assertTrue(
-            canApplyUpdate(
-                homeStarted = true,
-                onHomeShelf = true,
-                libraryOpen = false,
-                sportsOpen = false,
-                inputsOpen = false,
-                channelsOpen = false,
-                stationsOpen = false,
-                idlePickerOpen = false,
-                playing = false,
-                movingDock = false,
-                clockOnly = false,
-                idleEnabled = false,
-            ),
-        )
     }
 
     private fun clear(

@@ -100,21 +100,80 @@ class WallpaperIndexTest {
     }
 
     @Test
-    fun wallpaperCatalogHasTwentyUniqueClips() {
+    fun wallpaperCatalogHasTwentyUniqueStills() {
         assertEquals(20, WALLPAPERS.size)
         val stems = WALLPAPERS.map { it.first.substringBeforeLast('.') }
         assertEquals(stems.size, stems.toSet().size)
-        val clips = WALLPAPERS.map { backdropClip(it.first) }
-        assertEquals(clips.size, clips.toSet().size)
-        clips.forEach { clip -> assertTrue(clip.endsWith(".mp4")) }
     }
 
     @Test
-    fun ambientSongsKeepsMusicFilesOnly() {
+    fun backdropCatalogHasTwentyClips() {
+        assertEquals(20, BACKDROP_CLIPS.size)
+        assertEquals(BACKDROP_CLIPS.size, BACKDROP_CLIPS.toSet().size)
+        BACKDROP_CLIPS.forEach { clip ->
+            assertTrue(clip.endsWith(".mp4"))
+            assertTrue(WALLPAPERS.any { it.first == backdropPoster(clip) })
+        }
+    }
+
+    @Test
+    fun seasonFollowsTheNorthernCalendar() {
+        assertEquals(Season.WINTER, seasonFor(12))
+        assertEquals(Season.WINTER, seasonFor(1))
+        assertEquals(Season.WINTER, seasonFor(2))
+        assertEquals(Season.SPRING, seasonFor(3))
+        assertEquals(Season.SPRING, seasonFor(5))
+        assertEquals(Season.SUMMER, seasonFor(6))
+        assertEquals(Season.SUMMER, seasonFor(8))
+        assertEquals(Season.AUTUMN, seasonFor(9))
+        assertEquals(Season.AUTUMN, seasonFor(11))
+    }
+
+    @Test
+    fun seasonClipsMatchTheTimeOfYear() {
+        val winter = clipsForSeason(Season.WINTER)
+        val summer = clipsForSeason(Season.SUMMER)
+        val autumn = clipsForSeason(Season.AUTUMN)
+        assertTrue(winter.contains("snow.mp4"))
+        assertTrue(!winter.contains("lavender.mp4"))
+        assertTrue(summer.contains("lavender.mp4"))
+        assertTrue(!summer.contains("snow.mp4"))
+        assertTrue(autumn.contains("autumn.mp4"))
+        Season.entries.forEach { season ->
+            val clips = clipsForSeason(season)
+            assertTrue(clips.isNotEmpty())
+            clips.forEach { clip -> assertTrue(BACKDROP_CLIPS.contains(clip)) }
+        }
+        val covered = Season.entries.flatMap { clipsForSeason(it) }.toSet()
+        assertEquals(BACKDROP_CLIPS.toSet(), covered)
+    }
+
+    @Test
+    fun backdropCacheKeepsThePlayingClipAndTheNext() {
         assertEquals(
-            listOf("a.mp3", "b.ogg", "song-01.m4a"),
-            ambientSongs(arrayOf("zen.txt", "a.mp3", "note.md", "b.ogg", "song-01.m4a")),
+            setOf("coast.mp4", "coast.mp4.partial", "alpine.mp4", "alpine.mp4.partial"),
+            backdropFilesToKeep("coast.mp4", "alpine.mp4"),
         )
+        assertEquals(
+            setOf("coast.mp4", "coast.mp4.partial"),
+            backdropFilesToKeep("coast.mp4", null),
+        )
+        assertEquals(emptySet<String>(), backdropFilesToKeep(null, null))
+        assertEquals(
+            "https://github.com/LeadingTrendTechnologies/quiet-tv/releases/download/backdrops/coast.mp4",
+            backdropClipUrl("coast.mp4"),
+        )
+    }
+
+    @Test
+    fun nextJazzMountStartsOnMellowSmoothJazz() {
+        assertEquals(
+            listOf("https://stream.ella-radio.de/ella-mellow-smooth-jazz/mp3-192/"),
+            JAZZ_MOUNTS,
+        )
+        assertEquals(JAZZ_MOUNTS[0], nextJazzMount(null))
+        assertEquals(JAZZ_MOUNTS[0], nextJazzMount(JAZZ_MOUNTS[0]))
+        assertEquals(JAZZ_MOUNTS[0], nextJazzMount("https://example.invalid/nope"))
     }
 
     @Test

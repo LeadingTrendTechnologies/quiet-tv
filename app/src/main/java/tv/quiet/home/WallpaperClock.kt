@@ -23,6 +23,113 @@ val WALLPAPERS: List<Pair<String, String>> = listOf(
     "island.jpg" to "Islands in a calm sea",
 )
 
+/** Pinned release. App updates use `latest`, so these clips stay put. */
+const val BACKDROP_CLIP_BASE =
+    "https://github.com/LeadingTrendTechnologies/quiet-tv/releases/download/backdrops/"
+
+fun backdropClipUrl(name: String): String = BACKDROP_CLIP_BASE + name
+
+/**
+ * Files that may stay in the backdrop folder: the clip on screen, the one
+ * coming up, and the partial download of each.
+ */
+fun backdropFilesToKeep(playing: String?, upcoming: String?): Set<String> {
+    val keep = linkedSetOf<String>()
+    fun add(name: String?) {
+        if (name.isNullOrBlank()) return
+        keep += name
+        keep += "$name.partial"
+    }
+    add(playing)
+    add(upcoming)
+    return keep
+}
+
+/** Video backdrops. Each name matches a still in [WALLPAPERS]. */
+val BACKDROP_CLIPS: List<String> = listOf(
+    "coast.mp4",
+    "desert.mp4",
+    "alpine.mp4",
+    "redwood.mp4",
+    "tide.mp4",
+    "snow.mp4",
+    "canyon.mp4",
+    "waterfall.mp4",
+    "meadow.mp4",
+    "fjord.mp4",
+    "clouds.mp4",
+    "autumn.mp4",
+    "lagoon.mp4",
+    "glacier.mp4",
+    "river.mp4",
+    "rainforest.mp4",
+    "savanna.mp4",
+    "lavender.mp4",
+    "terraces.mp4",
+    "island.mp4",
+)
+
+enum class Season { WINTER, SPRING, SUMMER, AUTUMN }
+
+/** Northern-hemisphere season for a calendar month, 1 through 12. */
+fun seasonFor(month: Int): Season = when (month) {
+    3, 4, 5 -> Season.SPRING
+    6, 7, 8 -> Season.SUMMER
+    9, 10, 11 -> Season.AUTUMN
+    else -> Season.WINTER
+}
+
+private val WINTER_CLIPS = listOf(
+    "snow.mp4",
+    "glacier.mp4",
+    "alpine.mp4",
+    "clouds.mp4",
+    "tide.mp4",
+    "coast.mp4",
+    "redwood.mp4",
+    "canyon.mp4",
+)
+
+private val SPRING_CLIPS = listOf(
+    "meadow.mp4",
+    "waterfall.mp4",
+    "river.mp4",
+    "terraces.mp4",
+    "fjord.mp4",
+    "rainforest.mp4",
+    "redwood.mp4",
+    "clouds.mp4",
+)
+
+private val SUMMER_CLIPS = listOf(
+    "coast.mp4",
+    "island.mp4",
+    "lagoon.mp4",
+    "savanna.mp4",
+    "desert.mp4",
+    "lavender.mp4",
+    "meadow.mp4",
+    "canyon.mp4",
+    "tide.mp4",
+)
+
+private val AUTUMN_CLIPS = listOf(
+    "autumn.mp4",
+    "river.mp4",
+    "canyon.mp4",
+    "redwood.mp4",
+    "clouds.mp4",
+    "alpine.mp4",
+    "fjord.mp4",
+)
+
+fun clipsForSeason(season: Season): List<String> = when (season) {
+    Season.WINTER -> WINTER_CLIPS
+    Season.SPRING -> SPRING_CLIPS
+    Season.SUMMER -> SUMMER_CLIPS
+    Season.AUTUMN -> AUTUMN_CLIPS
+}
+
 val WALLPAPER_INTERVALS_MIN: List<Int> = listOf(2, 5, 8, 15, 30, 60)
 
 /** Saved when the idle clock is turned off. */
@@ -50,14 +157,9 @@ fun backdropClip(wallpaperFile: String): String {
     return "$stem.mp4"
 }
 
-/** Audio files in assets/ambient. The generated tone beds are not part of this list. */
-internal fun ambientSongs(names: Array<String>?): List<String> {
-    return names.orEmpty()
-        .filter { name ->
-            val lower = name.lowercase()
-            lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".ogg")
-        }
-        .sorted()
+fun backdropPoster(clip: String?): String {
+    val stem = clip?.substringBeforeLast('.')?.ifBlank { null } ?: "coast"
+    return "$stem.jpg"
 }
 
 /**

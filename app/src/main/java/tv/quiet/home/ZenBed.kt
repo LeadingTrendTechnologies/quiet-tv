@@ -22,7 +22,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import kotlin.random.Random
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -30,35 +29,53 @@ import kotlinx.coroutines.launch
 private const val TAG = "QuietZen"
 private const val FADE_IN_MS = 8_000
 private const val FADE_OUT_MS = 1_000
-private const val CROSSFADE_MS = 8_000L
 private const val REST_VOLUME = 0.65f
+private const val CONNECT_TIMEOUT_MS = 20_000L
+private const val RETRY_PAUSE_MS = 15_000L
+
+/**
+ * Ella Radio's mellow smooth-jazz channel: soft sax and guitar, quiet enough
+ * for a restaurant. Vocals and uptempo jazz are other channels, not this one.
+ */
+internal val JAZZ_MOUNTS: List<String> = listOf(
+    "https://stream.ella-radio.de/ella-mellow-smooth-jazz/mp3-192/",
+)
+
+/**
+ * Next mellow-jazz mount. Null starts at the first URL. A failed URL walks
+ * the list, and the last mount wraps back to the first.
+ */
+internal fun nextJazzMount(failed: String?): String {
+    val first = JAZZ_MOUNTS.first()
+    if (failed == null) return first
+    val index = JAZZ_MOUNTS.indexOf(failed)
+    if (index < 0 || index == JAZZ_MOUNTS.lastIndex) return first
+    return JAZZ_MOUNTS[index + 1]
+}
 
 @Composable
 fun ZenBed(playing: Boolean) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val gate = remember { PlayGate() }
-    val players = remember {
-        List(2) { quietPlayer(context) }
-    }
+    val player = remember { quietPlayer(context) }
     var foreground by remember { mutableStateOf(true) }
-    DisposableEffect(players, lifecycleOwner) {
+    DisposableEffect(player, lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
                     gate.open = true
                     foreground = true
                 }
-                // Pause here, before the fade. The fade used to wait on the next
+                // Stop here, before the fade. The fade used to wait on the next
                 // drawn frame, and an app covering home stops those frames, so
-                // the music never reached pause().
+                // the music never reached pause(). Clearing the item closes the stream.
                 Lifecycle.Event.ON_STOP -> {
                     gate.open = false
                     foreground = false
-                    players.forEach { player ->
-                        player.volume = 0f
-                        player.pause()
-                    }
+                    player.volume = 0f
+                    player.stop()
+                    player.clearMediaItems()
                 }
                 else -> Unit
             }
@@ -70,70 +87,60 @@ fun ZenBed(playing: Boolean) {
         }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            players.forEach { it.release() }
+            player.release()
         }
     }
-    val songs = remember { ambientSongs(context.assets.list("ambient")) }
-    val opening = remember(songs) {
-        if (songs.isEmpty()) -1 else randomOtherIndex(-1, songs.size, Random.nextInt())
-    }
-    val bed = remember(opening, songs) { ZenBedState(opening, songs) { gate.open } }
-    var ready by remember { mutableStateOf(false) }
-    LaunchedEffect(opening) {
-        if (opening < 0) return@LaunchedEffect
-        players[0].startSong(songs[opening], play = false)
-        ready = true
-    }
     val master = remember { Animatable(0f) }
-    LaunchedEffect(playing, ready, foreground) {
-        if (!ready) return@LaunchedEffect
+    LaunchedEffect(playing, foreground) {
         if (!playing || !foreground) {
-            if (foreground && (master.value > 0f || players.any { it.isPlaying })) {
+            if (foreground && master.value > 0f) {
                 val steps = (FADE_OUT_MS / 80).toInt().coerceAtLeast(1)
                 val start = master.value
-                repeat(steps) { step ->
-                    if (!gate.open) return@repeat
+                for (step in 0 until steps) {
+                    if (!gate.open) break
                     val gain = start * (1f - (step + 1f) / steps)
                     master.snapTo(gain)
-                    bed.apply(players, master.value)
+                    player.volume = gain * REST_VOLUME
                     delay(80)
                 }
             }
             master.snapTo(0f)
-            bed.apply(players, 0f)
-            players.forEach { it.pause() }
+            player.volume = 0f
+            player.stop()
+            player.clearMediaItems()
             return@LaunchedEffect
-        }
-        players.forEach { player ->
-            if (gate.open &&
-                player.mediaItemCount > 0 &&
-                player.playbackState != Player.STATE_ENDED
-            ) {
-                player.play()
-            }
         }
         coroutineScope {
             val fadeIn = launch {
                 master.animateTo(1f, tween(FADE_IN_MS, easing = LinearEasing)) {
-                    if (gate.open) bed.apply(players, value)
+                    if (gate.open) player.volume = value * REST_VOLUME
                 }
             }
             try {
+                var failed: String? = null
                 while (gate.open) {
-                    bed.tick(players)
+                    if (failed == JAZZ_MOUNTS.last()) {
+                        player.stop()
+                        player.clearMediaItems()
+                        delay(RETRY_PAUSE_MS)
+                        if (!gate.open) break
+                        failed = null
+                    }
+                    val mount = nextJazzMount(failed)
+                    player.tune(mount)
+                    awaitMount(player, gate) { master.value }
                     if (!gate.open) break
-                    bed.apply(players, master.value)
-                    delay(80)
+                    Log.w(TAG, "zen: $mount failed")
+                    failed = mount
                 }
             } finally {
                 fadeIn.cancel()
             }
         }
         if (!gate.open) {
-            players.forEach { player ->
-                player.volume = 0f
-                player.pause()
-            }
+            player.volume = 0f
+            player.stop()
+            player.clearMediaItems()
         }
     }
 }
@@ -142,88 +149,23 @@ private class PlayGate {
     @Volatile var open: Boolean = true
 }
 
-private class ZenBedState(
-    opening: Int,
-    private val songs: List<String>,
-    private val canPlay: () -> Boolean,
-) {
-    private val songOf = intArrayOf(opening, -1)
-    private var active = 0
-    private var crossfading = false
-
-    fun tick(players: List<Player>) {
-        if (!canPlay()) return
-        val current = players[active]
-        if (crossfading) {
-            val incoming = players[1 - active]
-            if (incoming.playerError != null) {
-                restartIncoming(players)
-                return
-            }
-            val remaining = remainingMs(current)
-            if (current.playbackState == Player.STATE_ENDED || remaining <= 200L) {
-                finish(players)
-            }
-            return
+private suspend fun awaitMount(player: Player, gate: PlayGate, gain: () -> Float) {
+    val stale = player.playerError
+    var ready = false
+    var waited = 0L
+    while (gate.open) {
+        player.volume = gain() * REST_VOLUME
+        val error = player.playerError
+        if (error != null && error !== stale) return
+        val state = player.playbackState
+        if (state == Player.STATE_READY) ready = true
+        if (state == Player.STATE_ENDED) return
+        if (ready && state == Player.STATE_IDLE) return
+        if (!ready) {
+            waited += 80
+            if (waited >= CONNECT_TIMEOUT_MS) return
         }
-        if (current.playerError != null || current.playbackState == Player.STATE_ENDED) {
-            begin(players)
-            finish(players)
-            return
-        }
-        val duration = current.duration
-        if (duration <= 0 || duration == C.TIME_UNSET) return
-        val position = current.currentPosition
-        if (position > CROSSFADE_MS && duration - position <= CROSSFADE_MS) {
-            begin(players)
-        }
-    }
-
-    fun apply(players: List<Player>, master: Float) {
-        val ramp = FloatArray(2)
-        if (!crossfading) {
-            ramp[active] = 1f
-        } else {
-            val outGain = (remainingMs(players[active]).toFloat() / CROSSFADE_MS).coerceIn(0f, 1f)
-            ramp[active] = outGain
-            ramp[1 - active] = 1f - outGain
-        }
-        players.forEachIndexed { index, player ->
-            player.volume = master * ramp[index] * REST_VOLUME
-        }
-    }
-
-    private fun begin(players: List<Player>) {
-        val nextSlot = 1 - active
-        val nextSong = randomOtherIndex(songOf[active], songs.size, Random.nextInt())
-        val incoming = players[nextSlot]
-        incoming.startSong(songs[nextSong], play = true)
-        songOf[nextSlot] = nextSong
-        crossfading = true
-    }
-
-    private fun restartIncoming(players: List<Player>) {
-        val nextSlot = 1 - active
-        val failed = songOf[nextSlot]
-        val nextSong = randomOtherIndex(failed, songs.size, Random.nextInt())
-        val incoming = players[nextSlot]
-        incoming.startSong(songs[nextSong], play = true)
-        songOf[nextSlot] = nextSong
-    }
-
-    private fun finish(players: List<Player>) {
-        val outgoing = players[active]
-        outgoing.stop()
-        outgoing.clearMediaItems()
-        songOf[active] = -1
-        active = 1 - active
-        crossfading = false
-    }
-
-    private fun remainingMs(player: Player): Long {
-        val duration = player.duration
-        if (duration <= 0 || duration == C.TIME_UNSET) return CROSSFADE_MS
-        return (duration - player.currentPosition).coerceAtLeast(0L)
+        delay(80)
     }
 }
 
@@ -248,9 +190,10 @@ private fun quietPlayer(context: Context): ExoPlayer {
     }
 }
 
-private fun Player.startSong(name: String, play: Boolean) {
-    repeatMode = Player.REPEAT_MODE_OFF
-    setMediaItem(MediaItem.fromUri("asset:///ambient/$name"))
+private fun Player.tune(url: String) {
+    stop()
+    clearMediaItems()
+    setMediaItem(MediaItem.fromUri(url))
     prepare()
-    playWhenReady = play
+    playWhenReady = true
 }

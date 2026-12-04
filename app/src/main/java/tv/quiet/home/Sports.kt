@@ -36,6 +36,49 @@ val SPORT_LEAGUES = listOf(
     SportLeague("f1", "F1", "racing", "f1", false, racing = true),
 )
 
+internal const val EVENT_PREFIX = "event:"
+
+private const val TOURNAMENT_GROUP = "100"
+private const val POSTSEASON = "3"
+private const val EVENT_CACHE_MS = 60L * 60L * 1000L
+private const val EVENT_LOOKAHEAD_DAYS = 7L
+
+data class SportEvent(
+    val id: String,
+    val label: String,
+    val sport: String,
+    val slug: String,
+    val weekLabel: String? = null,
+    val playoffs: Boolean = false,
+    val tournament: Boolean = false,
+)
+
+val SPORT_EVENTS = listOf(
+    SportEvent("march-madness", "March Madness", "basketball", "mens-college-basketball", tournament = true),
+    SportEvent("womens-march-madness", "Women's March Madness", "basketball", "womens-college-basketball", tournament = true),
+    SportEvent("cfp", "College Football Playoff", "football", "college-football", weekLabel = "CFP"),
+    SportEvent("nfl-playoffs", "NFL Playoffs", "football", "nfl", playoffs = true),
+)
+
+internal data class CalendarWeek(
+    val section: String,
+    val label: String,
+    val value: String,
+    val startMillis: Long,
+    val endMillis: Long,
+)
+
+internal fun eventKey(id: String) = "$EVENT_PREFIX$id"
+
+internal fun followedEventId(key: String): String? {
+    if (!key.startsWith(EVENT_PREFIX)) return null
+    val raw = key.removePrefix(EVENT_PREFIX)
+    val id = if (raw == "super-bowl") "nfl-playoffs" else raw
+    return id.takeIf { sportEvent(id) != null }
+}
+
+internal fun sportEvent(id: String): SportEvent? = SPORT_EVENTS.firstOrNull { it.id == id }
+
 internal val RACING_SERIES = listOf(
     SportLeague("nascar-premier", "NASCAR Cup", "racing", "nascar-premier", false, racing = true),
     SportLeague("nascar-secondary", "Xfinity", "racing", "nascar-secondary", false, racing = true),
@@ -70,6 +113,7 @@ data class ScoreCard(
     val kind: ScoreKind,
     val line: String,
     val startMillis: Long,
+    val uid: String = "",
 )
 
 internal data class SportsGame(
@@ -86,6 +130,7 @@ internal data class SportsGame(
     val winner: String = "",
     val calendar: Boolean = false,
     val endMillis: Long = 0L,
+    val uid: String = "",
 )
 
 internal object SportsCatalog {
@@ -127,7 +172,9 @@ private fun loadScoreCards(
     hour24: Boolean,
     locale: Locale,
 ): List<ScoreCard> {
-    val leagues = followed.mapNotNull { sportLeague(it.substringBefore(':')) }.distinct()
+    val teamKeys = followed.filter { followedEventId(it) == null }
+    val eventIds = followed.mapNotNull { followedEventId(it) }.distinct()
+    val leagues = teamKeys.mapNotNull { sportLeague(it.substringBefore(':')) }.distinct()
     val (start, end) = scoreboardWindow(nowMillis, zone)
     val games = HashMap<String, List<SportsGame>>()
     val failed = HashSet<String>()
@@ -145,16 +192,42 @@ private fun loadScoreCards(
                 loaded
             }
         } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
             Log.w(TAG, "${league.id} scoreboard: ${error.message}")
             failed += league.id
         }
     }
-    val fresh = cardsFor(followed, games, nowMillis, zone, hour24, locale)
+    val eventCards = ArrayList<ScoreCard>()
+    for (id in eventIds) {
+        val event = sportEvent(id) ?: continue
+        try {
+            eventCards += loadEventCards(id, nowMillis, zone, hour24, locale)
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            Log.w(TAG, "${event.id} slate: ${error.message}")
+            failed += event.id
+        }
+    }
+    val fresh = cardsFor(teamKeys, games, nowMillis, zone, hour24, locale)
     val followedKeys = followed.toSet()
     val kept = previous.filter { card ->
         card.leagueId in failed && card.involves(followedKeys)
     }
-    return orderCards(followed, fresh + kept)
+    return orderCards(followed, fresh + eventCards + kept)
+}
+
+internal fun loadEventCards(
+    eventId: String,
+    nowMillis: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+    hour24: Boolean = false,
+    locale: Locale = Locale.getDefault(),
+): List<ScoreCard> {
+    val event = sportEvent(eventId) ?: return emptyList()
+    val games = fetchEventGames(event, nowMillis, zone)
+    return chooseEventSlate(games, nowMillis, zone).map { game ->
+        game.toCard(event.id, nowMillis, zone, hour24, locale)
+    }
 }
 
 internal fun cardsFor(
@@ -222,6 +295,41 @@ internal fun chooseRace(games: List<SportsGame>, nowMillis: Long, zone: ZoneId):
         return nextEvent
     }
     return nextDate
+}
+
+internal fun chooseEventSlate(
+    games: List<SportsGame>,
+    nowMillis: Long,
+    zone: ZoneId,
+): List<SportsGame> {
+    val today = localDate(nowMillis, zone)
+    val lastDay = today.plusDays(EVENT_LOOKAHEAD_DAYS)
+    val showing = games.filter { game ->
+        when (game.state) {
+            "in" -> true
+            "post" -> localDate(game.startMillis, zone) == today
+            "pre" -> !localDate(game.startMillis, zone).isAfter(lastDay)
+            else -> false
+        }
+    }
+    return showing
+        .distinctBy { it.uid.ifBlank { "${it.awayId}:${it.homeId}:${it.startMillis}" } }
+        .sortedBy { it.startMillis }
+}
+
+internal fun calendarWeek(weeks: List<CalendarWeek>, label: String): CalendarWeek? {
+    return weeks.firstOrNull {
+        it.section.equals("Postseason", ignoreCase = true) && it.label.equals(label, ignoreCase = true)
+    }
+}
+
+internal fun playoffWeeks(weeks: List<CalendarWeek>, nowMillis: Long): List<CalendarWeek> {
+    val rounds = weeks.filter {
+        it.section.equals("Postseason", ignoreCase = true)
+    }.sortedBy { it.startMillis }
+    val index = rounds.indexOfFirst { it.endMillis > nowMillis }
+    if (index < 0) return emptyList()
+    return rounds.drop(index).take(2)
 }
 
 internal fun trackFromName(name: String): String {
@@ -336,8 +444,46 @@ internal fun parseScoreboard(json: String): List<SportsGame> {
             homeId = homeSide.id,
             homeAbbr = homeSide.abbr,
             homeScore = homeSide.score,
+            uid = map["id"]?.str().orEmpty(),
         )
     }
+}
+
+internal fun parseCalendarWeeks(json: String): List<CalendarWeek> {
+    val calendar = parseJson(json, HEAVY_KEYS).obj()["leagues"]?.arr()?.firstOrNull()
+        ?.obj()?.get("calendar")?.arr().orEmpty()
+    val weeks = ArrayList<CalendarWeek>()
+    for (section in calendar) {
+        val map = section.obj()
+        if (map.isEmpty()) continue
+        val sectionLabel = map["label"]?.str().orEmpty()
+        for (entry in map["entries"]?.arr().orEmpty()) {
+            val item = entry.obj()
+            val label = item["label"]?.str()?.trim().orEmpty()
+            val value = item["value"]?.str()?.trim().orEmpty()
+            val start = item["startDate"]?.str()?.let { parseInstant(it) } ?: continue
+            val end = item["endDate"]?.str()?.let { parseInstant(it) } ?: continue
+            if (label.isEmpty() || value.isEmpty()) continue
+            weeks += CalendarWeek(sectionLabel, label, value, start, end)
+        }
+    }
+    return weeks
+}
+
+internal fun parseSeasonYear(json: String): Int? {
+    return parseJson(json).obj()["leagues"]?.arr()?.firstOrNull()
+        ?.obj()?.get("season")?.obj()?.get("year")?.str()?.toIntOrNull()
+}
+
+internal fun parseWeekRefs(json: String): List<String> {
+    return parseJson(json).obj()["items"]?.arr().orEmpty().mapNotNull { it.obj()["\$ref"]?.str() }
+}
+
+internal fun parseWeekRange(json: String): Pair<Long, Long>? {
+    val map = parseJson(json).obj()
+    val start = map["startDate"]?.str()?.let { parseInstant(it) } ?: return null
+    val end = map["endDate"]?.str()?.let { parseInstant(it) } ?: return null
+    return start to end
 }
 
 internal fun parseProTeams(json: String, leagueId: String): List<SportsTeam> {
@@ -493,10 +639,12 @@ private fun SportsGame.toCard(
         kind = kind,
         line = line,
         startMillis = startMillis,
+        uid = uid,
     )
 }
 
 private fun ScoreCard.involves(followed: Set<String>): Boolean {
+    if (eventKey(leagueId) in followed) return true
     return "$leagueId:$awayId" in followed || "$leagueId:$homeId" in followed
 }
 
@@ -504,10 +652,25 @@ internal fun orderCards(followed: List<String>, cards: List<ScoreCard>): List<Sc
     fun rank(card: ScoreCard): Int {
         val away = followed.indexOf("${card.leagueId}:${card.awayId}")
         val home = followed.indexOf("${card.leagueId}:${card.homeId}")
-        return listOf(away, home).filter { it >= 0 }.minOrNull() ?: followed.size
+        val event = followed.indexOf(eventKey(card.leagueId))
+        return listOf(away, home, event).filter { it >= 0 }.minOrNull() ?: followed.size
     }
-    return cards.distinctBy { "${it.leagueId}:${it.awayId}:${it.homeId}:${it.startMillis}" }
+    return cards.distinctBy { it.gameKey() }
         .sortedWith(compareBy<ScoreCard> { it.startMillis }.thenBy { rank(it) })
+}
+
+internal fun ScoreCard.gameKey(): String {
+    val family = sportEvent(leagueId)?.slug
+        ?: SPORT_LEAGUES.firstOrNull { it.id == leagueId }?.slug
+        ?: RACING_SERIES.firstOrNull { it.id == leagueId }?.slug
+        ?: leagueId
+    val placeholder = homeId.isBlank() || awayId.startsWith("-") || homeId.startsWith("-")
+    if (placeholder) {
+        val identity = uid.ifBlank { "$awayAbbr:$homeAbbr" }
+        return "$family:$identity:$startMillis"
+    }
+    val sides = listOf(awayId, homeId).sorted().joinToString(":")
+    return "$family:$sides:$startMillis"
 }
 
 private fun localDate(millis: Long, zone: ZoneId): LocalDate {
@@ -548,6 +711,7 @@ internal fun scoreboardWindow(nowMillis: Long, zone: ZoneId): Pair<LocalDate, Lo
 }
 
 internal fun sportLabel(leagueId: String): String {
+    SPORT_EVENTS.firstOrNull { it.id == leagueId }?.let { return it.label }
     return RACING_SERIES.firstOrNull { it.id == leagueId }?.label
         ?: SPORT_LEAGUES.firstOrNull { it.id == leagueId }?.label
         .orEmpty()
@@ -583,6 +747,177 @@ private fun racingScoreboardUrl(league: SportLeague): String {
 private fun scoreboardUrl(league: SportLeague, day: LocalDate): String {
     val date = day.format(DateTimeFormatter.BASIC_ISO_DATE)
     return "https://site.api.espn.com/apis/site/v2/sports/${league.sport}/${league.slug}/scoreboard?dates=$date"
+}
+
+private fun fetchEventGames(event: SportEvent, nowMillis: Long, zone: ZoneId): List<SportsGame> {
+    return when {
+        event.playoffs -> fetchPlayoffGames(event, nowMillis)
+        event.weekLabel != null -> fetchLabeledWeek(event, event.weekLabel, nowMillis)
+        event.tournament -> fetchTournamentGames(event, nowMillis, zone)
+        else -> emptyList()
+    }
+}
+
+private fun fetchLabeledWeek(event: SportEvent, label: String, nowMillis: Long): List<SportsGame> {
+    val week = calendarWeek(EventCache.weeks(event, nowMillis), label) ?: return emptyList()
+    return parseScoreboard(httpGet(weekScoreboardUrl(event, week.value)))
+}
+
+private fun fetchPlayoffGames(event: SportEvent, nowMillis: Long): List<SportsGame> {
+    val games = ArrayList<SportsGame>()
+    for (round in playoffWeeks(EventCache.weeks(event, nowMillis), nowMillis)) {
+        games += parseScoreboard(httpGet(weekScoreboardUrl(event, round.value)))
+    }
+    return games
+}
+
+private fun fetchTournamentGames(event: SportEvent, nowMillis: Long, zone: ZoneId): List<SportsGame> {
+    if (EventCache.waiting(event.id, nowMillis)) return emptyList()
+    val cached = EventCache.day(event.id)
+    if (cached != null) {
+        val games = loadGroupDays(event, listOf(cached, cached.plusDays(1)))
+        if (chooseEventSlate(games, nowMillis, zone).isNotEmpty()) return games
+        EventCache.forgetDay(event.id)
+        return discoverTournament(event, nowMillis, zone, cached.plusDays(2))
+    }
+    return discoverTournament(event, nowMillis, zone, null)
+}
+
+private fun discoverTournament(
+    event: SportEvent,
+    nowMillis: Long,
+    zone: ZoneId,
+    from: LocalDate?,
+): List<SportsGame> {
+    val ranges = EventCache.postseasonRanges(event, nowMillis)
+    if (ranges.isEmpty()) return emptyList()
+    val probeStart = localDate(ranges.minOf { it.first }, zone).minusDays(7)
+    val probeEnd = localDate(ranges.maxOf { it.second }, zone)
+    val today = localDate(nowMillis, zone)
+    if (today.isAfter(probeEnd.plusDays(1)) || probeStart.isAfter(today.plusDays(EVENT_LOOKAHEAD_DAYS))) {
+        EventCache.markEmpty(event.id, nowMillis)
+        return emptyList()
+    }
+    var day = from ?: if (today.isAfter(probeStart)) today.minusDays(1) else probeStart
+    if (day.isBefore(probeStart)) day = probeStart
+    var left = 40
+    while (!day.isAfter(probeEnd) && left > 0) {
+        left -= 1
+        val games = parseScoreboard(httpGet(groupScoreboardUrl(event, day)))
+        if (games.isNotEmpty()) {
+            val nextDay = day.plusDays(1)
+            val next = if (!nextDay.isAfter(probeEnd.plusDays(1))) {
+                parseScoreboard(httpGet(groupScoreboardUrl(event, nextDay)))
+            } else {
+                emptyList()
+            }
+            val slate = games + next
+            if (chooseEventSlate(slate, nowMillis, zone).isNotEmpty()) {
+                EventCache.rememberDay(event.id, day)
+                return slate
+            }
+        }
+        day = day.plusDays(1)
+    }
+    EventCache.markEmpty(event.id, nowMillis)
+    return emptyList()
+}
+
+private fun loadGroupDays(event: SportEvent, days: List<LocalDate>): List<SportsGame> {
+    val games = ArrayList<SportsGame>()
+    for (day in days) games += parseScoreboard(httpGet(groupScoreboardUrl(event, day)))
+    return games
+}
+
+private fun leagueScoreboardUrl(event: SportEvent): String {
+    return "https://site.api.espn.com/apis/site/v2/sports/${event.sport}/${event.slug}/scoreboard?limit=1"
+}
+
+private fun weekScoreboardUrl(event: SportEvent, week: String): String {
+    return "https://site.api.espn.com/apis/site/v2/sports/${event.sport}/${event.slug}/scoreboard?seasontype=$POSTSEASON&week=$week&limit=100"
+}
+
+private fun groupScoreboardUrl(event: SportEvent, day: LocalDate): String {
+    val date = day.format(DateTimeFormatter.BASIC_ISO_DATE)
+    return "https://site.api.espn.com/apis/site/v2/sports/${event.sport}/${event.slug}/scoreboard?dates=$date&groups=$TOURNAMENT_GROUP&limit=100"
+}
+
+private fun postseasonWeeksUrl(event: SportEvent, year: Int): String {
+    return "https://sports.core.api.espn.com/v2/sports/${event.sport}/leagues/${event.slug}/seasons/$year/types/$POSTSEASON/weeks?limit=20"
+}
+
+private fun https(url: String): String {
+    return if (url.startsWith("http://")) "https://" + url.removePrefix("http://") else url
+}
+
+private object EventCache {
+    private val lock = Any()
+    private val boards = HashMap<String, Board>()
+    private val days = HashMap<String, LocalDate>()
+    private val emptyUntil = HashMap<String, Long>()
+
+    private data class Board(
+        val at: Long,
+        val year: Int?,
+        val weeks: List<CalendarWeek>,
+        val postseason: List<Pair<Long, Long>>? = null,
+    )
+
+    fun waiting(eventId: String, nowMillis: Long): Boolean {
+        synchronized(lock) {
+            val until = emptyUntil[eventId] ?: return false
+            return until > nowMillis
+        }
+    }
+
+    fun day(eventId: String): LocalDate? = synchronized(lock) { days[eventId] }
+
+    fun rememberDay(eventId: String, day: LocalDate) {
+        synchronized(lock) {
+            days[eventId] = day
+            emptyUntil.remove(eventId)
+        }
+    }
+
+    fun forgetDay(eventId: String) {
+        synchronized(lock) { days.remove(eventId) }
+    }
+
+    fun markEmpty(eventId: String, nowMillis: Long) {
+        synchronized(lock) { emptyUntil[eventId] = nowMillis + EVENT_CACHE_MS }
+    }
+
+    fun weeks(event: SportEvent, nowMillis: Long): List<CalendarWeek> = board(event, nowMillis).weeks
+
+    private fun board(event: SportEvent, nowMillis: Long): Board {
+        synchronized(lock) {
+            boards[event.slug]?.takeIf { nowMillis - it.at < EVENT_CACHE_MS }?.let { return it }
+        }
+        val json = httpGet(leagueScoreboardUrl(event))
+        val loaded = Board(nowMillis, parseSeasonYear(json), parseCalendarWeeks(json))
+        synchronized(lock) { boards[event.slug] = loaded }
+        return loaded
+    }
+
+    fun postseasonRanges(event: SportEvent, nowMillis: Long): List<Pair<Long, Long>> {
+        val current = board(event, nowMillis)
+        current.postseason?.let { return it }
+        val year = current.year ?: return rememberRanges(event, current, emptyList())
+        val refs = parseWeekRefs(httpGet(postseasonWeeksUrl(event, year)))
+        val ranges = refs.mapNotNull { ref ->
+            runCatching { parseWeekRange(httpGet(https(ref))) }.getOrNull()
+        }
+        return rememberRanges(event, current, ranges)
+    }
+
+    private fun rememberRanges(
+        event: SportEvent,
+        current: Board,
+        ranges: List<Pair<Long, Long>>,
+    ): List<Pair<Long, Long>> {
+        synchronized(lock) { boards[event.slug] = current.copy(postseason = ranges) }
+        return ranges
+    }
 }
 
 private fun httpGet(url: String): String {

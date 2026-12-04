@@ -58,6 +58,9 @@
     <string name="sports_loading">Loading teams…</string>
     <string name="sports_failed">Couldn\'t load teams.</string>
     <string name="sports_empty">No teams in this list.</string>
+    <string name="sports_games_loading">Loading games…</string>
+    <string name="sports_games_failed">Couldn\'t load games.</string>
+    <string name="sports_games_empty">No games scheduled yet.</string>
     <string name="photo_favorites">Photos</string>
     <string name="photo_favorites_on">Photos</string>
     <string name="photos_empty">Google Photos has no favorites yet, so the nature photos stay up.</string>

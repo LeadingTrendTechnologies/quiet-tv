@@ -31,12 +31,16 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import java.io.File
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import tv.quiet.home.R
 
@@ -94,45 +98,106 @@ fun VideoBackdrop(
         }
     }
     val alphas = listOf(remember { Animatable(0f) }, remember { Animatable(0f) })
-    val playlist = remember { clips.toList() }
-    LaunchedEffect(playlist) {
+    val library = remember { BackdropCache(File(context.filesDir, "backdrops")) }
+    LaunchedEffect(clips) {
+        val playlist = clips
         if (playlist.isEmpty()) return@LaunchedEffect
         var slot = 0
         var index = startIndex.coerceIn(0, playlist.lastIndex)
+        var upcoming = -1
+        var prefetch: Job? = null
         suspend fun show(target: Int, clipIndex: Int, play: Boolean) {
-            val clip = playlist[clipIndex]
+            val name = playlist[clipIndex]
+            library.ensure(name)
             val playing = play && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-            players[target].startClip(clip, playing)
-            players[target].awaitReady(clip)
+            players[target].startClip(library.file(name), playing)
+            players[target].awaitReady(name)
         }
+        suspend fun obtain(preferred: Int, except: Int): Int? {
+            val order = ArrayList<Int>(playlist.size)
+            if (preferred in playlist.indices && preferred != except) order += preferred
+            for (candidate in playlist.indices) {
+                if (candidate != except && candidate !in order) order += candidate
+            }
+            if (order.isEmpty() && except in playlist.indices) order += except
+            for (candidate in order) {
+                try {
+                    library.ensure(playlist[candidate])
+                    return candidate
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                }
+            }
+            return null
+        }
+        suspend fun arm(current: Int) {
+            val previous = prefetch
+            prefetch = null
+            previous?.cancel()
+            previous?.join()
+            val pick = randomOtherIndex(current, playlist.size, Random.nextInt())
+            upcoming = pick
+            library.retain(playlist[current], playlist[pick])
+            prefetch = launch {
+                try {
+                    library.ensure(playlist[pick])
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                }
+            }
+        }
+        index = obtain(index, except = -1) ?: return@LaunchedEffect
         show(0, index, play = true)
         front.intValue = 0
         alphas[0].animateTo(1f, tween(FADE_MS, easing = LinearEasing))
         onClip(index)
+        arm(index)
         while (true) {
             try {
                 players[slot].awaitRemaining(PRELOAD_MS)
             } catch (error: Exception) {
-                if (error is kotlinx.coroutines.CancellationException) throw error
+                if (error is CancellationException) throw error
                 delay(1_000)
                 continue
             }
-            val nextIndex = randomOtherIndex(index, playlist.size, Random.nextInt())
             val nextSlot = 1 - slot
-            val prepared = try {
-                coroutineScope {
-                    val ready = async { show(nextSlot, nextIndex, play = false) }
-                    players[slot].awaitRemaining(END_SLACK_MS)
-                    ready.await()
+            var preparedIndex = -1
+            var guard = 0
+            while (preparedIndex < 0 && guard < playlist.size) {
+                guard++
+                val incoming = upcoming
+                try {
+                    prefetch?.join()
+                    if (incoming !in playlist.indices || !library.has(playlist[incoming])) {
+                        val fetched = obtain(incoming, except = index) ?: break
+                        upcoming = fetched
+                    }
+                    val use = upcoming
+                    library.retain(playlist[index], playlist[use])
+                    coroutineScope {
+                        val ready = async { show(nextSlot, use, play = false) }
+                        players[slot].awaitRemaining(END_SLACK_MS)
+                        ready.await()
+                    }
+                    preparedIndex = use
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    upcoming = randomOtherIndex(index, playlist.size, Random.nextInt())
+                    prefetch = launch {
+                        try {
+                            library.ensure(playlist[upcoming])
+                        } catch (error: Exception) {
+                            if (error is CancellationException) throw error
+                        }
+                    }
+                    delay(1_000)
                 }
-                true
-            } catch (error: Exception) {
-                if (error is kotlinx.coroutines.CancellationException) throw error
-                delay(1_000)
-                false
             }
-            if (!prepared) continue
-            onClip(nextIndex)
+            if (preparedIndex < 0) {
+                delay(1_000)
+                continue
+            }
+            onClip(preparedIndex)
             front.intValue = nextSlot
             alphas[nextSlot].snapTo(0f)
             alphas[slot].snapTo(1f)
@@ -145,7 +210,8 @@ fun VideoBackdrop(
             players[slot].stop()
             players[slot].clearMediaItems()
             slot = nextSlot
-            index = nextIndex
+            index = preparedIndex
+            arm(index)
         }
     }
     Box(modifier.fillMaxSize()) {
@@ -189,9 +255,9 @@ private fun backdropLoadControl(): DefaultLoadControl {
         .build()
 }
 
-private fun Player.startClip(clipName: String, play: Boolean) {
+private fun Player.startClip(clip: File, play: Boolean) {
     repeatMode = Player.REPEAT_MODE_OFF
-    setMediaItem(MediaItem.fromUri("asset:///backdrops/$clipName"))
+    setMediaItem(MediaItem.fromUri(clip.toURI().toString()))
     prepare()
     playWhenReady = play
 }

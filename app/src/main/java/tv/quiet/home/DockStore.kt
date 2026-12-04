@@ -111,6 +111,25 @@ class DockStore(context: Context) {
         prefs.edit().putLong(KEY_UPDATE_DECLINED, versionCode).apply()
     }
 
+    internal fun weatherPlace(): WeatherPlace? {
+        if (!prefs.contains(KEY_WEATHER_AT)) return null
+        val fetchedAt = prefs.getLong(KEY_WEATHER_AT, 0L)
+        if (fetchedAt <= 0L) return null
+        if (!prefs.contains(KEY_WEATHER_LAT) || !prefs.contains(KEY_WEATHER_LON)) return null
+        val latitude = Double.fromBits(prefs.getLong(KEY_WEATHER_LAT, 0L))
+        val longitude = Double.fromBits(prefs.getLong(KEY_WEATHER_LON, 0L))
+        if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
+        return WeatherPlace(latitude, longitude, fetchedAt)
+    }
+
+    internal fun setWeatherPlace(place: WeatherPlace) {
+        prefs.edit()
+            .putLong(KEY_WEATHER_LAT, place.latitude.toRawBits())
+            .putLong(KEY_WEATHER_LON, place.longitude.toRawBits())
+            .putLong(KEY_WEATHER_AT, place.fetchedAt)
+            .apply()
+    }
+
     companion object {
         const val DEFAULT_INTERVAL = 8
         private const val KEY_DOCK = "dock"
@@ -126,5 +145,8 @@ class DockStore(context: Context) {
         private const val KEY_LG_HOST = "lg_host"
         private const val KEY_IDLE = "idle_ms"
         private const val KEY_UPDATE_DECLINED = "update_declined"
+        private const val KEY_WEATHER_LAT = "weather_lat"
+        private const val KEY_WEATHER_LON = "weather_lon"
+        private const val KEY_WEATHER_AT = "weather_at"
     }
 }

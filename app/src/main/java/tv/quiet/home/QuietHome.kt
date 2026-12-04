@@ -168,6 +168,7 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
     var tvSources by remember { mutableStateOf<List<TvSource>?>(null) }
     var sportsTeams by remember { mutableStateOf(store.sportsTeams()) }
     var scoreCards by remember { mutableStateOf<List<ScoreCard>>(emptyList()) }
+    var weather by remember { mutableStateOf<LocalWeather?>(null) }
     var homeStarted by remember { mutableStateOf(false) }
     var idleDelay by remember { mutableStateOf(store.idleMillis()) }
     var showIdle by remember { mutableStateOf(false) }
@@ -215,6 +216,7 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
         }
     }
 
+    val season = remember(tick) { seasonFor(java.time.LocalDate.now().monthValue) }
     val backdropCount = if (photoFiles.isEmpty()) WALLPAPERS.size else photoFiles.size
     val index = remember(tick, anchor, intervalMin, backdropCount) {
         wallpaperIndex(
@@ -363,6 +365,25 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
             }
             scoreCards = latest
             delay(60_000)
+        }
+    }
+
+    LaunchedEffect(homeStarted) {
+        if (!homeStarted) return@LaunchedEffect
+        while (true) {
+            val fahrenheit = usesFahrenheit(Locale.getDefault())
+            val saved = store.weatherPlace()
+            val refresh = withContext(Dispatchers.IO) {
+                runCatching {
+                    refreshLocalWeather(saved, System.currentTimeMillis(), fahrenheit)
+                }.getOrNull()
+            }
+            if (refresh != null) {
+                val place = refresh.place
+                if (place != null && place != saved) store.setWeatherPlace(place)
+                if (refresh.weather != null) weather = refresh.weather
+            }
+            delay(WEATHER_REFRESH_MS)
         }
     }
 
@@ -527,7 +548,6 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
         !showStations &&
         !showIdle &&
         !menuOpen &&
-        !menuFocused &&
         dockAction == null &&
         playingUrl == null &&
         movingPackage == null &&
@@ -841,10 +861,11 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
                 }
             },
     ) {
-        WallpaperLayer(index, photoFiles)
+        WallpaperLayer(index, photoFiles, clipsForSeason(season))
         Vignette()
         ClockBlock(
             cards = scoreCards,
+            weather = weather,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(start = 58.dp, top = 42.dp),
@@ -1548,7 +1569,7 @@ private fun ShelfChip(
 }
 
 @Composable
-private fun WallpaperLayer(index: Int, photos: List<File>) {
+private fun WallpaperLayer(index: Int, photos: List<File>, clips: List<String>) {
     val context = LocalContext.current
     val cache = remember { WallpaperCache() }
     var front by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -1556,18 +1577,19 @@ private fun WallpaperLayer(index: Int, photos: List<File>) {
     val alpha = remember { Animatable(0f) }
     val usingPhotos = photos.isNotEmpty()
     var clipIndex by remember {
-        mutableIntStateOf(randomOtherIndex(-1, WALLPAPERS.size, Random.nextInt()))
+        mutableIntStateOf(randomOtherIndex(-1, clips.size.coerceAtLeast(1), Random.nextInt()))
     }
-    val posterIndex = if (usingPhotos) index else clipIndex
+    val shownIndex = if (clips.isEmpty()) 0 else clipIndex.coerceIn(0, clips.lastIndex)
+    val posterFile = backdropPoster(clips.getOrNull(shownIndex))
     val description = if (usingPhotos) {
         "Favorite photo"
     } else {
-        WALLPAPERS.getOrNull(posterIndex)?.second ?: "Nature"
+        WALLPAPERS.find { it.first == posterFile }?.second ?: "Nature"
     }
     val sourceKey = if (usingPhotos) {
         photos[index % photos.size].absolutePath
     } else {
-        WALLPAPERS.getOrNull(posterIndex)?.first
+        posterFile
     }
 
     LaunchedEffect(sourceKey) {
@@ -1588,7 +1610,7 @@ private fun WallpaperLayer(index: Int, photos: List<File>) {
         val next = if (usingPhotos && photos.size > 1) {
             photos[(index + 1) % photos.size].absolutePath
         } else {
-            WALLPAPERS.getOrNull((posterIndex + 1) % WALLPAPERS.size)?.first
+            backdropPoster(clips.getOrNull((shownIndex + 1) % clips.size))
         }
         if (next != null && !usingPhotos) {
             withContext(Dispatchers.IO) { cache.get(context, next) }
@@ -1616,8 +1638,8 @@ private fun WallpaperLayer(index: Int, photos: List<File>) {
         }
         if (!usingPhotos) {
             VideoBackdrop(
-                clips = WALLPAPERS.map { backdropClip(it.first) },
-                startIndex = clipIndex,
+                clips = clips,
+                startIndex = shownIndex,
                 onClip = { clipIndex = it },
             )
         }
@@ -1698,7 +1720,7 @@ private fun Vignette() {
 }
 
 @Composable
-private fun ClockBlock(cards: List<ScoreCard>, modifier: Modifier) {
+private fun ClockBlock(cards: List<ScoreCard>, weather: LocalWeather?, modifier: Modifier) {
     val context = LocalContext.current
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
@@ -1744,6 +1766,15 @@ private fun ClockBlock(cards: List<ScoreCard>, modifier: Modifier) {
             weight = FontWeight.Normal,
             color = InkMuted,
         )
+        if (weather != null) {
+            Spacer(Modifier.height(6.dp))
+            TextShadow(
+                text = formatWeather(weather),
+                size = 20,
+                weight = FontWeight.Normal,
+                color = InkMuted,
+            )
+        }
         ScoreStrip(cards)
     }
 }

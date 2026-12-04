@@ -179,6 +179,10 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
     var voiceBusy by remember { mutableStateOf(false) }
     var pendingSpeech by remember { mutableStateOf<String?>(null) }
     var pendingUpdate by remember { mutableStateOf<DownloadedUpdate?>(null) }
+    var updateOffer by remember { mutableStateOf<UpdateOffer>(UpdateOffer.Checking) }
+    val installedVersion = remember {
+        runCatching { installedVersionName(context) }.getOrDefault("")
+    }
     var askInstallPermission by remember { mutableStateOf(false) }
     var updateAttempt by remember { mutableIntStateOf(0) }
     var sessionCommitted by remember { mutableStateOf(false) }
@@ -623,6 +627,7 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
                     }
                 }
             }
+            updateOffer = offerFromCheck(result, updateOffer)
             delay(UPDATE_CHECK_INTERVAL_MS)
         }
     }
@@ -632,6 +637,7 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
             pendingUpdate = null
             sessionCommitted = false
             updateVisual.value = UpdateVisual()
+            updateOffer = UpdateOffer.Unreachable
         }
     }
 
@@ -1012,6 +1018,34 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
                 },
                 onSports = { openFromMenu { showSports = true } },
                 onIdle = { openFromMenu { showIdle = true } },
+                versionLabel = if (installedVersion.isBlank()) {
+                    stringResource(R.string.app_name)
+                } else {
+                    stringResource(R.string.version_quiet, installedVersion)
+                },
+                versionDetail = when (updateOffer) {
+                    UpdateOffer.Checking -> stringResource(R.string.version_checking)
+                    UpdateOffer.Current -> stringResource(R.string.version_current)
+                    UpdateOffer.Unreachable -> stringResource(R.string.version_unavailable)
+                    is UpdateOffer.Available -> null
+                },
+                updateDetail = (updateOffer as? UpdateOffer.Available)?.versionName,
+                onUpdate = {
+                    menuOpen = false
+                    menuFocused = false
+                    menuReturn = false
+                    if (!canInstallUpdates(context)) {
+                        try {
+                            context.startActivity(installPermissionIntent(context))
+                        } catch (_: ActivityNotFoundException) {
+                            notice = context.getString(R.string.update_allow_failed)
+                        }
+                    } else {
+                        val fraction = updateVisual.value.fraction
+                            ?: updateFraction(UpdatePhase.Session, 0, 1)
+                        updateVisual.value = UpdateVisual(active = true, fraction = fraction)
+                    }
+                },
                 onClose = {
                     menuOpen = false
                     menuFocused = true
@@ -1319,6 +1353,10 @@ private fun HomeMenu(
     onWifi: () -> Unit,
     onSports: () -> Unit,
     onIdle: () -> Unit,
+    versionLabel: String,
+    versionDetail: String?,
+    updateDetail: String?,
+    onUpdate: () -> Unit,
     onClose: () -> Unit,
 ) {
     val wifiTitle = stringResource(R.string.wifi_on)
@@ -1329,6 +1367,10 @@ private fun HomeMenu(
         add(Choice(wifiTitle, wifiLabel.takeIf { it != wifiTitle }) to onWifi)
         add(Choice(stringResource(R.string.sports)) to onSports)
         add(Choice(stringResource(R.string.idle_title), idleDetail) to onIdle)
+        add(Choice(versionLabel, versionDetail) to {})
+        if (updateDetail != null) {
+            add(Choice(stringResource(R.string.version_update), updateDetail) to onUpdate)
+        }
     }
     OptionCard(
         title = stringResource(R.string.menu),

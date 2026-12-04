@@ -12,8 +12,8 @@ android {
         applicationId = "tv.quiet.home"
         minSdk = 26
         targetSdk = 35
-        versionCode = 59
-        versionName = "1.15.22"
+        versionCode = 61
+        versionName = "1.15.24"
     }
 
     signingConfigs {
@@ -46,6 +46,10 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    androidResources {
+        noCompress += "mp4"
     }
 }
 

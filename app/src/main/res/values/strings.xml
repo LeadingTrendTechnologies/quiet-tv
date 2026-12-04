@@ -74,6 +74,11 @@
     <string name="empty_dock">Nothing pinned yet</string>
     <string name="all_apps">Apps</string>
     <string name="pinned">Pinned</string>
+    <string name="version_quiet">Quiet %1$s</string>
+    <string name="version_checking">Checking…</string>
+    <string name="version_current">Up to date</string>
+    <string name="version_unavailable">Couldn\'t check for an update</string>
+    <string name="version_update">Update</string>
     <string name="update_installing">Updating</string>
     <string name="update_allow">Press OK to allow Quiet to install updates</string>
     <string name="update_allow_failed">Couldn\'t open the install permission screen.</string>

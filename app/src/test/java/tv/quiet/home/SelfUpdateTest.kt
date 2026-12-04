@@ -1,5 +1,6 @@
 package tv.quiet.home
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -31,6 +32,18 @@ class SelfUpdateTest {
         assertNull(parseRemoteVersion("""{"versionName":"1.15.0"}"""))
         assertNull(parseRemoteVersion("""{"versionCode":0,"versionName":"1.15.0"}"""))
         assertNull(parseRemoteVersion("""{"versionCode":37,"versionName":""}"""))
+    }
+
+    @Test
+    fun menuKeepsADownloadedUpdateWhenTheCheckFails() {
+        val ready = UpdateCheck.Ready(
+            DownloadedUpdate(File("quiet.apk"), RemoteVersion(61, "1.15.24")),
+        )
+        val available = UpdateOffer.Available("1.15.24")
+        assertEquals(available, offerFromCheck(ready, UpdateOffer.Checking))
+        assertEquals(UpdateOffer.Current, offerFromCheck(UpdateCheck.Current, available))
+        assertEquals(available, offerFromCheck(UpdateCheck.Failed, available))
+        assertEquals(UpdateOffer.Unreachable, offerFromCheck(UpdateCheck.Failed, UpdateOffer.Checking))
     }
 
     @Test

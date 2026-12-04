@@ -45,6 +45,24 @@ internal sealed class UpdateCheck {
     data class Ready(val update: DownloadedUpdate) : UpdateCheck()
 }
 
+internal sealed class UpdateOffer {
+    data object Checking : UpdateOffer()
+    data object Current : UpdateOffer()
+    data class Available(val versionName: String) : UpdateOffer()
+    data object Unreachable : UpdateOffer()
+}
+
+internal fun offerFromCheck(check: UpdateCheck, previous: UpdateOffer): UpdateOffer {
+    return when (check) {
+        is UpdateCheck.Ready -> UpdateOffer.Available(check.update.version.versionName)
+        UpdateCheck.Current -> UpdateOffer.Current
+        UpdateCheck.Failed -> when (previous) {
+            is UpdateOffer.Available -> previous
+            else -> UpdateOffer.Unreachable
+        }
+    }
+}
+
 internal enum class UpdatePhase {
     Download,
     Session,
@@ -224,22 +242,28 @@ private fun storeDownload(context: Context, partial: File, remote: RemoteVersion
     return DownloadedUpdate(dest, remote)
 }
 
+private fun packageInfo(context: Context) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    context.packageManager.getPackageInfo(
+        context.packageName,
+        PackageManager.PackageInfoFlags.of(0),
+    )
+} else {
+    @Suppress("DEPRECATION")
+    context.packageManager.getPackageInfo(context.packageName, 0)
+}
+
 internal fun installedVersionCode(context: Context): Long {
-    val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        context.packageManager.getPackageInfo(
-            context.packageName,
-            PackageManager.PackageInfoFlags.of(0),
-        )
-    } else {
-        @Suppress("DEPRECATION")
-        context.packageManager.getPackageInfo(context.packageName, 0)
-    }
+    val info = packageInfo(context)
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         info.longVersionCode
     } else {
         @Suppress("DEPRECATION")
         info.versionCode.toLong()
     }
+}
+
+internal fun installedVersionName(context: Context): String {
+    return packageInfo(context).versionName?.trim().orEmpty()
 }
 
 internal fun canInstallUpdates(context: Context): Boolean {

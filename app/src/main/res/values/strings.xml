@@ -14,6 +14,10 @@
     <string name="action_pin">Pin</string>
     <string name="action_unpin">Unpin</string>
     <string name="idle_title">Idle</string>
+    <string name="sleep_title">Sleep</string>
+    <string name="sleep_service_description">Puts the TV in standby when the sleep timer runs out.</string>
+    <string name="sleep_need_service">Turn on Quiet in Accessibility so the sleep timer can put the TV in standby.</string>
+    <string name="sleep_settings_failed">Couldn\'t open Accessibility settings.</string>
     <string name="tab_home">Home</string>
     <string name="tab_live">Live</string>
     <string name="tab_apps">Apps</string>

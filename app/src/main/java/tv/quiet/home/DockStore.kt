@@ -87,6 +87,12 @@ class DockStore(context: Context) {
         prefs.edit().putLong(KEY_IDLE, delay ?: IDLE_OFF).apply()
     }
 
+    fun sleepEndsAt(): Long = prefs.getLong(KEY_SLEEP_ENDS, 0L)
+
+    fun setSleepEndsAt(endsAt: Long) {
+        prefs.edit().putLong(KEY_SLEEP_ENDS, endsAt.coerceAtLeast(0L)).apply()
+    }
+
     fun channelsApp(): String? = prefs.getString(KEY_CHANNELS, null)?.trim()?.ifBlank { null }
 
     fun setChannelsApp(packageName: String?) {
@@ -144,6 +150,7 @@ class DockStore(context: Context) {
         private const val KEY_LG_KEY = "lg_client_key"
         private const val KEY_LG_HOST = "lg_host"
         private const val KEY_IDLE = "idle_ms"
+        private const val KEY_SLEEP_ENDS = "sleep_ends_at"
         private const val KEY_UPDATE_DECLINED = "update_declined"
         private const val KEY_WEATHER_LAT = "weather_lat"
         private const val KEY_WEATHER_LON = "weather_lon"

@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
         controller.hide(WindowInsetsCompat.Type.systemBars())
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        SleepTimer.restore(this)
         setContent {
             QuietHome(homeArrivals, gear)
         }

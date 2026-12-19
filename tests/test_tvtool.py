@@ -15,7 +15,14 @@ from tvtool.backup import home_package, parse_home_component, parse_meminfo
 from tvtool.catalog import HARD_NEVER, Catalog, Described, classify, is_protected, load_catalog
 from tvtool.debloat import chunks, disable_packages, parse_selection
 from tvtool.discover import is_private_ip, port_open, scan_targets
-from tvtool.flow import Session, blocker_for_home, without_launchers
+from tvtool.flow import (
+    SLEEP_SERVICE,
+    SLEEP_SERVICE_LONG,
+    Session,
+    blocker_for_home,
+    merged_accessibility_services,
+    without_launchers,
+)
 from tvtool.publish import read_app_version, render_version_json
 from tvtool.restore import assert_restore_is_safe, render_restore_script
 
@@ -266,6 +273,17 @@ class RestoreTests(unittest.TestCase):
 
 
 class FlowGuardTests(unittest.TestCase):
+    def test_sleep_service_is_appended_without_dropping_others(self):
+        talkback = "com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService"
+        merged = merged_accessibility_services(talkback, SLEEP_SERVICE)
+        self.assertEqual(merged, f"{talkback}:{SLEEP_SERVICE}")
+        again = merged_accessibility_services(merged, SLEEP_SERVICE)
+        self.assertEqual(again, merged)
+        self.assertEqual(merged_accessibility_services("null", SLEEP_SERVICE), SLEEP_SERVICE)
+        self.assertEqual(merged_accessibility_services("", SLEEP_SERVICE), SLEEP_SERVICE)
+        kept = merged_accessibility_services(SLEEP_SERVICE_LONG, SLEEP_SERVICE)
+        self.assertEqual(kept, SLEEP_SERVICE_LONG)
+
     def test_stock_launcher_is_hidden_until_quiet_is_installed(self):
         items = [
             Described("com.google.android.apps.tv.launcherx", "home"),

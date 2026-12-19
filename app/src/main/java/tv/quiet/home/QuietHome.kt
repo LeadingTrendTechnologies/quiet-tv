@@ -172,6 +172,9 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
     var homeStarted by remember { mutableStateOf(false) }
     var idleDelay by remember { mutableStateOf(store.idleMillis()) }
     var showIdle by remember { mutableStateOf(false) }
+    var sleepEndsAt by remember { mutableLongStateOf(store.sleepEndsAt()) }
+    var sleepClock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var showSleep by remember { mutableStateOf(false) }
     var chromeVisible by remember { mutableStateOf(true) }
     var interaction by remember { mutableIntStateOf(0) }
     var swallowWake by remember { mutableStateOf(false) }
@@ -336,7 +339,12 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> homeStarted = true
+                Lifecycle.Event.ON_START -> {
+                    homeStarted = true
+                    sleepEndsAt = store.sleepEndsAt()
+                    sleepClock = System.currentTimeMillis()
+                    SleepTimer.restore(context, store)
+                }
                 Lifecycle.Event.ON_STOP -> homeStarted = false
                 else -> Unit
             }
@@ -494,6 +502,7 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
     fun closeLibrary() {
         showLibrary = false
         showIdle = false
+        showSleep = false
         appQuery = ""
         focusSearch = false
         pendingSpeech = null
@@ -527,6 +536,7 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
         showChannels = false
         showStations = false
         showIdle = false
+        showSleep = false
         menuOpen = false
         menuFocused = false
         menuReturn = false
@@ -547,6 +557,7 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
         !showChannels &&
         !showStations &&
         !showIdle &&
+        !showSleep &&
         !menuOpen &&
         dockAction == null &&
         playingUrl == null &&
@@ -561,7 +572,7 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
         inputsOpen = showInputs,
         channelsOpen = showChannels,
         stationsOpen = showStations,
-        idlePickerOpen = showIdle,
+        idlePickerOpen = showIdle || showSleep,
         playing = playingUrl != null,
         movingDock = movingPackage != null,
     )
@@ -573,7 +584,7 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
         inputsOpen = showInputs,
         channelsOpen = showChannels,
         stationsOpen = showStations,
-        idlePickerOpen = showIdle,
+        idlePickerOpen = showIdle || showSleep,
         playing = playingUrl != null,
         movingDock = movingPackage != null,
     )
@@ -589,6 +600,20 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
         chromeVisible = true
         delay(wait)
         chromeVisible = false
+    }
+
+    LaunchedEffect(sleepEndsAt, menuOpen, showSleep) {
+        sleepClock = System.currentTimeMillis()
+        while (sleepEndsAt > 0L) {
+            val now = System.currentTimeMillis()
+            sleepClock = now
+            if (now >= sleepEndsAt) {
+                SleepTimer.onAlarm(context, store)
+                sleepEndsAt = store.sleepEndsAt()
+                break
+            }
+            delay(15_000)
+        }
     }
 
     LaunchedEffect(gear.lg, gear.sonos) {
@@ -607,7 +632,7 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
             inputsOpen = showInputs,
             channelsOpen = showChannels,
             stationsOpen = showStations,
-            idlePickerOpen = showIdle,
+            idlePickerOpen = showIdle || showSleep,
             playing = playingUrl != null,
             movingDock = movingPackage != null,
         )
@@ -732,6 +757,7 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
         val spoken = recognizedSpeech(result.data) ?: return@rememberLauncherForActivityResult
         showSports = false
         showIdle = false
+        showSleep = false
         focusSearch = false
         showLibrary = true
         val loaded = apps
@@ -795,6 +821,10 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
             }
             showIdle -> {
                 showIdle = false
+                backToMenu()
+            }
+            showSleep -> {
+                showSleep = false
                 backToMenu()
             }
             showInputs -> {
@@ -878,6 +908,7 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
                 !showInputs &&
                 !showChannels &&
                 !showIdle &&
+                !showSleep &&
                 !menuOpen &&
                 !dockEditing &&
                 dockAction == null &&
@@ -906,7 +937,7 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
             dock = dock,
             apps = apps.orEmpty(),
             showHint = dock.isNotEmpty() && !launchedOnce && !showLibrary,
-            takeFocus = chromeVisible && !showLibrary && !showSports && !showInputs && !showChannels && !showStations && !showIdle && !menuOpen && playingUrl == null && !menuFocused && !showUpdatePrompt && !updating,
+            takeFocus = chromeVisible && !showLibrary && !showSports && !showInputs && !showChannels && !showStations && !showIdle && !showSleep && !menuOpen && playingUrl == null && !menuFocused && !showUpdatePrompt && !updating,
             movingPackage = movingPackage,
             actionFor = dockAction,
             focusEnabled = !showLibrary && !showSports && chromeVisible && !showUpdatePrompt && !updating && dockAction == null && !menuOpen,
@@ -1007,11 +1038,12 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
                 },
             )
         }
-        if (menuOpen && !showLibrary && !showSports && !showInputs && !showChannels && !showIdle) {
+        if (menuOpen && !showLibrary && !showSports && !showInputs && !showChannels && !showIdle && !showSleep) {
             HomeMenu(
                 showInput = !tvSources.isNullOrEmpty(),
                 wifiLabel = wifiLabel,
                 idleDetail = idleChoiceLabel(idleDelay),
+                sleepDetail = sleepMenuDetail(sleepEndsAt, sleepClock),
                 onApps = { openFromMenu { showLibrary = true } },
                 onInput = {
                     openFromMenu {
@@ -1039,6 +1071,7 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
                 },
                 onSports = { openFromMenu { showSports = true } },
                 onIdle = { openFromMenu { showIdle = true } },
+                onSleep = { openFromMenu { showSleep = true } },
                 versionLabel = if (installedVersion.isBlank()) {
                     stringResource(R.string.app_name)
                 } else {
@@ -1180,6 +1213,38 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
                 },
                 onClose = {
                     showIdle = false
+                    backToMenu()
+                },
+            )
+        }
+        if (showSleep && !showLibrary && !showSports) {
+            SleepPicker(
+                remaining = sleepRemainingMillis(sleepEndsAt, sleepClock),
+                onPick = { choice ->
+                    if (choice == null) {
+                        SleepTimer.cancel(context, store)
+                        sleepEndsAt = 0L
+                        showSleep = false
+                        menuReturn = false
+                    } else if (!sleepServiceEnabled(context)) {
+                        notice = context.getString(R.string.sleep_need_service)
+                        showSleep = false
+                        menuReturn = false
+                        try {
+                            openAccessibilitySettings(context)
+                        } catch (_: ActivityNotFoundException) {
+                            notice = context.getString(R.string.sleep_settings_failed)
+                        }
+                    } else {
+                        SleepTimer.start(context, store, choice)
+                        sleepEndsAt = store.sleepEndsAt()
+                        sleepClock = System.currentTimeMillis()
+                        showSleep = false
+                        menuReturn = false
+                    }
+                },
+                onClose = {
+                    showSleep = false
                     backToMenu()
                 },
             )
@@ -1368,12 +1433,14 @@ private fun HomeMenu(
     showInput: Boolean,
     wifiLabel: String,
     idleDetail: String,
+    sleepDetail: String,
     onApps: () -> Unit,
     onInput: () -> Unit,
     onSettings: () -> Unit,
     onWifi: () -> Unit,
     onSports: () -> Unit,
     onIdle: () -> Unit,
+    onSleep: () -> Unit,
     versionLabel: String,
     versionDetail: String?,
     updateDetail: String?,
@@ -1388,6 +1455,7 @@ private fun HomeMenu(
         add(Choice(wifiTitle, wifiLabel.takeIf { it != wifiTitle }) to onWifi)
         add(Choice(stringResource(R.string.sports)) to onSports)
         add(Choice(stringResource(R.string.idle_title), idleDetail) to onIdle)
+        add(Choice(stringResource(R.string.sleep_title), sleepDetail) to onSleep)
         add(Choice(versionLabel, versionDetail) to {})
         if (updateDetail != null) {
             add(Choice(stringResource(R.string.version_update), updateDetail) to onUpdate)
@@ -2943,6 +3011,35 @@ private fun IdlePicker(
         title = stringResource(R.string.idle_title),
         choices = choices.map { choice ->
             Choice(idleChoiceLabel(choice), selected = choice == selected)
+        },
+        onPick = { onPick(choices[it]) },
+        onClose = onClose,
+    )
+}
+
+@Composable
+private fun sleepMenuDetail(endsAt: Long, now: Long): String {
+    val remaining = sleepRemainingMillis(endsAt, now) ?: return stringResource(R.string.idle_off)
+    return stringResource(R.string.minutes, sleepRemainingMinutes(remaining))
+}
+
+@Composable
+private fun SleepPicker(
+    remaining: Long?,
+    onPick: (Long?) -> Unit,
+    onClose: () -> Unit,
+) {
+    val choices = SLEEP_CHOICES_MS.map { sleepDurationMillis(it) }
+    OptionCard(
+        title = stringResource(R.string.sleep_title),
+        choices = choices.map { choice ->
+            Choice(
+                if (choice == null) stringResource(R.string.idle_off) else stringResource(
+                    R.string.minutes,
+                    (choice / 60_000L).toInt(),
+                ),
+                selected = if (choice == null) remaining == null else false,
+            )
         },
         onPick = { onPick(choices[it]) },
         onClose = onClose,

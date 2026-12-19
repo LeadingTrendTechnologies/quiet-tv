@@ -217,6 +217,25 @@ internal fun openWifiSettings(context: Context) {
     )
 }
 
+internal fun openAccessibilitySettings(context: Context) {
+    val flags = Intent.FLAG_ACTIVITY_NEW_TASK
+    val attempts = listOf(
+        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(flags),
+        Intent(Settings.ACTION_SETTINGS).addFlags(flags),
+        context.packageManager.getLaunchIntentForPackage("com.android.tv.settings")?.addFlags(flags),
+    )
+    for (intent in attempts) {
+        if (intent == null) continue
+        try {
+            context.startActivity(intent)
+            return
+        } catch (_: ActivityNotFoundException) {
+            continue
+        }
+    }
+    throw ActivityNotFoundException()
+}
+
 internal fun openDeviceSettings(context: Context) {
     val flags = Intent.FLAG_ACTIVITY_NEW_TASK
     val attempts = listOf(

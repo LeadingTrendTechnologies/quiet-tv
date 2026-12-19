@@ -102,6 +102,8 @@ OK opens the focused app. Hold OK, or the Menu key, to pin or unpin. Up opens th
 
 The wallpaper changes on its own, crossfading through twenty landscapes: coast, desert, alpine lake, redwood, tide, snow, canyon, waterfall, meadow, fjord, clouds, autumn, lagoon, glacier, river, rainforest, savanna, lavender, terraces, and island. The default is every 8 minutes. In the app list, focus **Wallpaper** and press left or right (2, 5, 8, 15, 30, or 60 minutes). The clock follows the TV's 12-hour or 24-hour setting.
 
+Menu → **Sleep** starts a timer: Off, 15, 30, 60, 90, or 120 minutes. The countdown keeps running in other apps. When it reaches zero the TV goes to standby. That needs Quiet turned on in Accessibility. `./quiet run` can turn that on and leaves any other accessibility service in place. If it is off, picking a duration opens Accessibility settings.
+
 ## Build
 
 From `code/tv`, `dist/quiet-home.apk` is the sideload build. It stays on this machine and is not committed, because the file is too large for GitHub. The published binary comes from the GitHub Release. Rebuilding needs an Android SDK with platform 35:

@@ -24,6 +24,8 @@ from tvtool.shots import capture
 
 ROOT = Path(__file__).resolve().parent.parent
 QUIET_ACTIVITY = "tv.quiet.home/.MainActivity"
+SLEEP_SERVICE = "tv.quiet.home/.SleepService"
+SLEEP_SERVICE_LONG = "tv.quiet.home/tv.quiet.home.SleepService"
 LAUNCHERS = {
     "com.google.android.apps.tv.launcherx",
     "com.google.android.tvlauncher",
@@ -80,6 +82,24 @@ def confirm(prompt: str, input_fn, default_yes: bool = False) -> bool:
     if answer in {"n", "no"}:
         return False
     return default_yes
+
+
+def merged_accessibility_services(current: str, component: str) -> str:
+    """Keep every service already on, and add Quiet's sleep service once."""
+    component = validate_component(component)
+    raw = (current or "").strip()
+    if raw.lower() in {"", "null"}:
+        parts: list[str] = []
+    else:
+        parts = [
+            part.strip()
+            for part in raw.split(":")
+            if part.strip() and part.strip().lower() != "null"
+        ]
+    listed = set(parts)
+    if component not in listed and SLEEP_SERVICE_LONG not in listed:
+        parts.append(component)
+    return ":".join(parts)
 
 
 def quiet_installed(enabled: set[str]) -> bool:
@@ -183,6 +203,7 @@ def run(
     apk_path = apk or (ROOT / "dist" / "quiet-home.apk")
     if dry_run:
         _print_plan(enabled, catalog, quiet_installed(enabled) or apk_path.exists(), log)
+        log.say("Would turn on Quiet's sleep service, leaving other accessibility services on.")
         log.say("Dry run: backup and screenshots only. The TV was not changed.")
         _finish_log(log, backup, session, snapshot["memory"], None)
         return backup
@@ -220,6 +241,9 @@ def run(
     except AdbError as exc:
         log.say(f"Could not re-read packages ({exc}). Using the backup list.")
     installed_quiet = quiet_installed(enabled) or installed_quiet
+
+    if installed_quiet:
+        _offer_sleep_service(adb, log, input_fn)
 
     plan = plan_for(enabled, catalog)
     if plan.ads:
@@ -389,6 +413,42 @@ def _shot(adb: Adb, backup: Path, name: str, log: Transcript) -> None:
         log.say(f"Screenshot {dest}")
     except AdbError as exc:
         log.say(f"Screenshot {name} failed: {exc}")
+
+
+def _offer_sleep_service(adb: Adb, log: Transcript, input_fn) -> None:
+    try:
+        current = adb.shell("settings", "get", "secure", "enabled_accessibility_services").strip()
+    except AdbError as exc:
+        log.say(f"Could not read accessibility services ({exc}).")
+        return
+    merged = merged_accessibility_services(current, SLEEP_SERVICE)
+    listed = {part.strip() for part in current.split(":") if part.strip()}
+    already = SLEEP_SERVICE in listed or SLEEP_SERVICE_LONG in listed
+    if already:
+        try:
+            adb.shell("settings", "put", "secure", "accessibility_enabled", "1")
+        except AdbError as exc:
+            log.say(f"Could not leave accessibility on ({exc}).")
+            return
+        log.say("Quiet's sleep service is already on.")
+        return
+    if not confirm(
+        "Turn on Quiet so the sleep timer can put the TV in standby?",
+        input_fn,
+    ):
+        log.say("Left accessibility services as they are.")
+        return
+    _enable_sleep_service(adb, log, merged)
+
+
+def _enable_sleep_service(adb: Adb, log: Transcript, merged: str) -> None:
+    try:
+        adb.shell("settings", "put", "secure", "enabled_accessibility_services", merged)
+        adb.shell("settings", "put", "secure", "accessibility_enabled", "1")
+    except AdbError as exc:
+        log.say(f"Could not turn on Quiet's sleep service ({exc}).")
+        return
+    log.say("Quiet's sleep service is on. Other accessibility services were left as they were.")
 
 
 def _install_quiet(adb: Adb, apk: Path, log: Transcript) -> None:

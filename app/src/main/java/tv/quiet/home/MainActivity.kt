@@ -6,12 +6,14 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -22,6 +24,7 @@ class MainActivity : ComponentActivity() {
     private var lastVolumeMs = 0L
     private var gearRead = 0
     private val gearHandler = Handler(Looper.getMainLooper())
+    private var idleScreenHold = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,20 +35,37 @@ class MainActivity : ComponentActivity() {
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         SleepTimer.restore(this)
         setContent {
-            QuietHome(homeArrivals, gear)
+            QuietHome(homeArrivals, gear, onIdleScreenHold = ::setIdleScreenHold)
         }
     }
 
     override fun onResume() {
         super.onResume()
+        applyIdleScreenHold()
         val read = ++gearRead
         refreshGear(read, 0)
     }
 
     override fun onPause() {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         gearRead++
         gearHandler.removeCallbacksAndMessages(null)
         super.onPause()
+    }
+
+    internal fun setIdleScreenHold(hold: Boolean) {
+        idleScreenHold = hold
+        applyIdleScreenHold()
+    }
+
+    private fun applyIdleScreenHold() {
+        val hold = idleScreenHold &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        if (hold) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -133,7 +133,11 @@ private val DockTileWidth = 164.dp
 private val DockTileHeight = 92.dp
 
 @Composable
-fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent) {
+fun QuietHome(
+    homeArrivals: Int = 0,
+    gear: ConnectedGear = ConnectedGear.Absent,
+    onIdleScreenHold: (Boolean) -> Unit = {},
+) {
     val context = LocalContext.current
     val store = remember { DockStore(context) }
     var dock by remember { mutableStateOf(withChannelsTile(store.dock())) }
@@ -174,6 +178,8 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
     var showIdle by remember { mutableStateOf(false) }
     var sleepEndsAt by remember { mutableLongStateOf(store.sleepEndsAt()) }
     var sleepClock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var sleepKey by remember { mutableStateOf(store.sleepKeyCode()) }
+    var sleepListening by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
     var chromeVisible by remember { mutableStateOf(true) }
     var interaction by remember { mutableIntStateOf(0) }
@@ -343,9 +349,14 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
                     homeStarted = true
                     sleepEndsAt = store.sleepEndsAt()
                     sleepClock = System.currentTimeMillis()
+                    sleepKey = store.sleepKeyCode()
                     SleepTimer.restore(context, store)
                 }
-                Lifecycle.Event.ON_STOP -> homeStarted = false
+                Lifecycle.Event.ON_STOP -> {
+                    homeStarted = false
+                    sleepListening = false
+                    SleepService.stopListening()
+                }
                 else -> Unit
             }
         }
@@ -503,6 +514,8 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
         showLibrary = false
         showIdle = false
         showSleep = false
+        sleepListening = false
+        SleepService.stopListening()
         appQuery = ""
         focusSearch = false
         pendingSpeech = null
@@ -537,6 +550,8 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
         showStations = false
         showIdle = false
         showSleep = false
+        sleepListening = false
+        SleepService.stopListening()
         menuOpen = false
         menuFocused = false
         menuReturn = false
@@ -590,6 +605,15 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
     )
     val updateState by updateVisual.collectAsState()
     val updating = updateState.active
+    val holdIdleScreen = shouldHoldIdleScreen(
+        chromeVisible = chromeVisible,
+        homeStarted = homeStarted,
+        updating = updating,
+    )
+    DisposableEffect(holdIdleScreen) {
+        onIdleScreenHold(holdIdleScreen)
+        onDispose { onIdleScreenHold(false) }
+    }
 
     LaunchedEffect(idleEligible, interaction, idleDelay) {
         val wait = idleDelay
@@ -758,6 +782,8 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
         showSports = false
         showIdle = false
         showSleep = false
+        sleepListening = false
+        SleepService.stopListening()
         focusSearch = false
         showLibrary = true
         val loaded = apps
@@ -822,6 +848,10 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
             showIdle -> {
                 showIdle = false
                 backToMenu()
+            }
+            sleepListening -> {
+                sleepListening = false
+                SleepService.stopListening()
             }
             showSleep -> {
                 showSleep = false
@@ -1217,9 +1247,26 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
                 },
             )
         }
-        if (showSleep && !showLibrary && !showSports) {
+        if (showSleep && !showLibrary && !showSports && sleepListening) {
+            SleepListenCard(
+                onCancel = {
+                    sleepListening = false
+                    SleepService.stopListening()
+                },
+            )
+            LaunchedEffect(sleepListening) {
+                delay(15_000)
+                if (!sleepListening) return@LaunchedEffect
+                sleepListening = false
+                SleepService.stopListening()
+                notice = context.getString(R.string.sleep_key_missed)
+            }
+        }
+        if (showSleep && !showLibrary && !showSports && !sleepListening) {
             SleepPicker(
                 remaining = sleepRemainingMillis(sleepEndsAt, sleepClock),
+                remoteDetail = sleepKey?.let(::sleepKeyLabel) ?: stringResource(R.string.sleep_remote_unset),
+                remoteSet = sleepKey != null,
                 onPick = { choice ->
                     if (choice == null) {
                         SleepTimer.cancel(context, store)
@@ -1242,6 +1289,38 @@ fun QuietHome(homeArrivals: Int = 0, gear: ConnectedGear = ConnectedGear.Absent)
                         showSleep = false
                         menuReturn = false
                     }
+                },
+                onRemote = {
+                    if (!sleepServiceEnabled(context)) {
+                        notice = context.getString(R.string.sleep_need_service_remote)
+                        try {
+                            openAccessibilitySettings(context)
+                        } catch (_: ActivityNotFoundException) {
+                            notice = context.getString(R.string.sleep_settings_failed)
+                        }
+                    } else {
+                        val started = SleepService.listenForKey(
+                            onReserved = {
+                                notice = context.getString(R.string.sleep_key_reserved)
+                            },
+                            onKey = { code ->
+                                sleepListening = false
+                                if (code == null) return@listenForKey
+                                store.setSleepKeyCode(code)
+                                sleepKey = store.sleepKeyCode()
+                            },
+                        )
+                        if (started) {
+                            notice = null
+                            sleepListening = true
+                        } else {
+                            notice = context.getString(R.string.sleep_need_service_remote)
+                        }
+                    }
+                },
+                onClearRemote = {
+                    store.setSleepKeyCode(null)
+                    sleepKey = null
                 },
                 onClose = {
                     showSleep = false
@@ -3026,23 +3105,51 @@ private fun sleepMenuDetail(endsAt: Long, now: Long): String {
 @Composable
 private fun SleepPicker(
     remaining: Long?,
+    remoteDetail: String,
+    remoteSet: Boolean,
     onPick: (Long?) -> Unit,
+    onRemote: () -> Unit,
+    onClearRemote: () -> Unit,
     onClose: () -> Unit,
 ) {
     val choices = SLEEP_CHOICES_MS.map { sleepDurationMillis(it) }
+    val remoteLabel = stringResource(R.string.sleep_remote)
+    val clearLabel = stringResource(R.string.sleep_remote_clear)
     OptionCard(
         title = stringResource(R.string.sleep_title),
-        choices = choices.map { choice ->
-            Choice(
-                if (choice == null) stringResource(R.string.idle_off) else stringResource(
-                    R.string.minutes,
-                    (choice / 60_000L).toInt(),
-                ),
-                selected = if (choice == null) remaining == null else false,
-            )
+        choices = buildList {
+            choices.forEach { choice ->
+                add(
+                    Choice(
+                        if (choice == null) stringResource(R.string.idle_off) else stringResource(
+                            R.string.minutes,
+                            (choice / 60_000L).toInt(),
+                        ),
+                        selected = if (choice == null) remaining == null else false,
+                    ),
+                )
+            }
+            add(Choice(remoteLabel, remoteDetail))
+            if (remoteSet) add(Choice(clearLabel))
         },
-        onPick = { onPick(choices[it]) },
+        onPick = { index ->
+            when {
+                index < choices.size -> onPick(choices[index])
+                index == choices.size -> onRemote()
+                else -> onClearRemote()
+            }
+        },
         onClose = onClose,
+    )
+}
+
+@Composable
+private fun SleepListenCard(onCancel: () -> Unit) {
+    OptionCard(
+        title = stringResource(R.string.sleep_listen),
+        choices = listOf(Choice(stringResource(R.string.sleep_listen_cancel))),
+        onPick = { onCancel() },
+        onClose = onCancel,
     )
 }
 

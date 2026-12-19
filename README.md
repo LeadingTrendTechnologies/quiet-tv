@@ -104,6 +104,8 @@ The wallpaper changes on its own, crossfading through twenty landscapes: coast, 
 
 Menu → **Sleep** starts a timer: Off, 15, 30, 60, 90, or 120 minutes. The countdown keeps running in other apps. When it reaches zero the TV goes to standby. That needs Quiet turned on in Accessibility. `./quiet run` can turn that on and leaves any other accessibility service in place. If it is off, picking a duration opens Accessibility settings.
 
+In that same Sleep list, **Remote button** lets you press a spare button on the remote. After that, the button opens the sleep times on top of whatever is playing. Pick a time and the list goes away. Back closes it without changing the timer. D-pad, OK, Back, Home, volume, mute, and power cannot be assigned.
+
 ## Build
 
 From `code/tv`, `dist/quiet-home.apk` is the sideload build. It stays on this machine and is not committed, because the file is too large for GitHub. The published binary comes from the GitHub Release. Rebuilding needs an Android SDK with platform 35:

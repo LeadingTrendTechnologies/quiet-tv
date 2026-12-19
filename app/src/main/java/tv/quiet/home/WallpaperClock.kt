@@ -152,6 +152,17 @@ fun idleDelayMillis(saved: Long): Long? {
     return if (saved in IDLE_CHOICES_MS) saved else DEFAULT_IDLE_MS
 }
 
+/**
+ * True while Quiet idle is showing and should keep Google TV Ambient Mode
+ * from covering it. Same condition as the idle music: home is up, chrome is
+ * hidden, and no update overlay is on screen.
+ */
+fun shouldHoldIdleScreen(
+    chromeVisible: Boolean,
+    homeStarted: Boolean,
+    updating: Boolean,
+): Boolean = homeStarted && !chromeVisible && !updating
+
 fun backdropClip(wallpaperFile: String): String {
     val stem = wallpaperFile.substringBeforeLast('.').ifBlank { "coast" }
     return "$stem.mp4"

@@ -6,9 +6,11 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import android.text.format.DateFormat
 import android.view.ViewConfiguration
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
@@ -66,6 +68,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
@@ -152,6 +155,14 @@ fun QuietHome(
     val menuFocus = remember { FocusRequester() }
     var apps by remember { mutableStateOf<List<TvApp>?>(null) }
     var appsFailed by remember { mutableStateOf(false) }
+    var loadGeneration by remember { mutableIntStateOf(0) }
+    var loadClear by remember { mutableStateOf(true) }
+    var dockArtwork by remember { mutableStateOf<Map<String, LoadedAppArtwork>>(emptyMap()) }
+    var dockTimedOut by remember { mutableStateOf(false) }
+    var dockShown by remember { mutableStateOf(false) }
+    var dockSeedReady by remember { mutableStateOf(store.dockSeeded()) }
+    var loadStartedAt by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    val dockState = rememberUpdatedState(dock)
     var notice by remember { mutableStateOf<String?>(null) }
     var launchedOnce by remember { mutableStateOf(store.hasLaunchedAnApp()) }
     var movingPackage by remember { mutableStateOf<String?>(null) }
@@ -293,26 +304,15 @@ fun QuietHome(
 
     fun reloadApps(clear: Boolean = true) {
         appsFailed = false
-        if (clear) apps = null
-        scope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                runCatching { queryTvApps(context.packageManager) }.getOrNull()
-            }
-            if (loaded == null) {
-                appsFailed = true
-            } else {
-                apps = loaded
-                if (!clear) {
-                    val kept = keptDock(dock) { pkg ->
-                        runCatching { context.packageManager.getApplicationInfo(pkg, 0) }.isSuccess
-                    }
-                    if (kept.size != dock.size) {
-                        dock = kept
-                        store.setDock(kept)
-                    }
-                }
-            }
+        loadClear = clear
+        if (clear) {
+            apps = null
+            dockArtwork = emptyMap()
+            dockShown = false
         }
+        dockTimedOut = false
+        loadStartedAt = SystemClock.elapsedRealtime()
+        loadGeneration++
     }
 
     val wifiLabel = rememberWifiLabel()
@@ -340,7 +340,95 @@ fun QuietHome(
         }
     }
 
-    LaunchedEffect(Unit) { reloadApps() }
+    LaunchedEffect(loadGeneration) {
+        val clear = loadClear
+        val deadline = loadStartedAt + APPS_READY_TIMEOUT_MS
+        var waitMs = APPS_RETRY_START_MS
+        var loaded = if (clear) null else apps
+        while (isActive) {
+            val queried = withContext(Dispatchers.IO) {
+                runCatching { queryTvApps(context.packageManager) }.getOrNull()
+            }
+            if (queried != null) loaded = queried
+            val currentDock = dockState.value
+            val complete = appsQueryLooksComplete(loaded, currentDock)
+            val timedOut = SystemClock.elapsedRealtime() >= deadline
+            if (queried == null && loaded == null && timedOut) {
+                appsFailed = true
+                dockTimedOut = true
+                break
+            }
+            if (loaded != null && (complete || timedOut)) {
+                apps = if (complete) loaded else withDisplayLabels(loaded)
+                appsFailed = false
+                if (timedOut) dockTimedOut = true
+                if (!clear && complete) {
+                    val kept = keptDock(currentDock) { pkg ->
+                        runCatching { context.packageManager.getApplicationInfo(pkg, 0) }.isSuccess
+                    }
+                    if (kept.size != currentDock.size) {
+                        dock = kept
+                        store.setDock(kept)
+                    }
+                }
+                break
+            }
+            if (timedOut) {
+                dockTimedOut = true
+                break
+            }
+            delay(waitMs)
+            waitMs = (waitMs * 2).coerceAtMost(APPS_RETRY_MAX_MS)
+        }
+    }
+
+    LaunchedEffect(loadGeneration) {
+        val wait = (loadStartedAt + APPS_READY_TIMEOUT_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        delay(wait)
+        dockTimedOut = true
+        apps?.let { current ->
+            if (!appsQueryLooksComplete(current, dockState.value)) {
+                apps = withDisplayLabels(current)
+            }
+        }
+    }
+
+    LaunchedEffect(loadGeneration, dockAppPackages(dock)) {
+        val packages = dockAppPackages(dock)
+        if (packages.isEmpty()) return@LaunchedEffect
+        val deadline = loadStartedAt + APPS_READY_TIMEOUT_MS
+        var waitMs = APPS_RETRY_START_MS
+        var art = dockArtwork
+        while (isActive) {
+            val next = art.toMutableMap()
+            var missing = false
+            withContext(Dispatchers.IO) {
+                for (pkg in packages) {
+                    val cached = next[pkg]
+                    if (cached?.bitmap != null) {
+                        next[pkg] = cached.copy(settled = true)
+                        continue
+                    }
+                    val loadedArt = loadAppArtwork(context.packageManager, pkg, wide = true)
+                    next[pkg] = loadedArt
+                    if (loadedArt.bitmap == null) missing = true
+                }
+            }
+            art = next
+            dockArtwork = next
+            val timedOut = SystemClock.elapsedRealtime() >= deadline || dockTimedOut
+            if (!missing || timedOut) {
+                if (timedOut) {
+                    dockArtwork = packages.associateWith { pkg ->
+                        (next[pkg] ?: LoadedAppArtwork()).copy(settled = true)
+                    } + next.filterKeys { it !in packages }
+                }
+                break
+            }
+            delay(waitMs)
+            waitMs = (waitMs * 2).coerceAtMost(APPS_RETRY_MAX_MS)
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -351,6 +439,7 @@ fun QuietHome(
                     sleepClock = System.currentTimeMillis()
                     sleepKey = store.sleepKeyCode()
                     SleepTimer.restore(context, store)
+                    reloadApps(clear = false)
                 }
                 Lifecycle.Event.ON_STOP -> {
                     homeStarted = false
@@ -406,8 +495,9 @@ fun QuietHome(
         }
     }
 
-    LaunchedEffect(apps) {
+    LaunchedEffect(apps, dockTimedOut) {
         val loaded = apps ?: return@LaunchedEffect
+        if (!appsQueryLooksComplete(loaded, dock) && !dockTimedOut) return@LaunchedEffect
         val appsOnly = dock.filter { it != CHANNELS_DOCK_ID }
         var next = dock
         if (!store.dockSeeded() && appsOnly.isEmpty()) {
@@ -419,6 +509,7 @@ fun QuietHome(
             dock = next
             store.setDock(next)
         }
+        dockSeedReady = true
     }
 
     fun openChannelsApp(pkg: String, label: String) {
@@ -963,9 +1054,21 @@ fun QuietHome(
                     .graphicsLayer { alpha = chromeAlpha },
             )
         }
+        val dockPackages = dockAppPackages(dock)
+        val dockArtReady = dockPackages.all { dockArtwork[it]?.settled == true }
+        val dockPrepared = dockSeedReady &&
+            apps != null &&
+            dockLabelsReady(dock, apps) &&
+            dockArtReady
+        val dockReady = dockTimedOut || dockShown || dockPrepared
+        SideEffect {
+            if (dockPrepared || dockTimedOut) dockShown = true
+        }
         if (playingUrl == null && !showStations) Dock(
             dock = dock,
             apps = apps.orEmpty(),
+            ready = dockReady,
+            artwork = dockArtwork,
             showHint = dock.isNotEmpty() && !launchedOnce && !showLibrary,
             takeFocus = chromeVisible && !showLibrary && !showSports && !showInputs && !showChannels && !showStations && !showIdle && !showSleep && !menuOpen && playingUrl == null && !menuFocused && !showUpdatePrompt && !updating,
             movingPackage = movingPackage,
@@ -2085,6 +2188,8 @@ private fun FocusRequester.grab(): Boolean {
 private fun Dock(
     dock: List<String>,
     apps: List<TvApp>,
+    ready: Boolean,
+    artwork: Map<String, LoadedAppArtwork>,
     showHint: Boolean,
     takeFocus: Boolean,
     movingPackage: String?,
@@ -2145,8 +2250,8 @@ private fun Dock(
     SideEffect {
         onEditing(movingPackage != null || keepOn != null || keepOnApps || actionFor != null)
     }
-    LaunchedEffect(takeFocus, dock.firstOrNull()) {
-        if (!takeFocus) return@LaunchedEffect
+    LaunchedEffect(takeFocus, dock.firstOrNull(), ready) {
+        if (!takeFocus || !ready) return@LaunchedEffect
         delay(60)
         runCatching { focusTarget.requestFocus() }
     }
@@ -2194,7 +2299,17 @@ private fun Dock(
     }
 
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        if (dock.isEmpty()) {
+        if (!ready) {
+            androidx.compose.foundation.text.BasicText(
+                text = stringResource(R.string.loading),
+                style = TextStyle(
+                    color = Ink.copy(alpha = 0.92f),
+                    fontFamily = Inter,
+                    fontSize = 14.sp,
+                    shadow = Shadow(Color.Black.copy(0.65f), blurRadius = 8f),
+                ),
+            )
+        } else if (dock.isEmpty()) {
             EmptyDock(onOpenLibrary, libraryFocus)
         } else {
             if (hint != null) {
@@ -2276,7 +2391,7 @@ private fun Dock(
                             }
                             return@forEachIndexed
                         }
-                        val label = labels[pkg] ?: pkg.substringAfterLast('.')
+                        val label = displayAppLabel(labels[pkg], pkg)
                         key(pkg) {
                             var selectHeld by remember { mutableStateOf(false) }
                             var pickupHeld by remember { mutableStateOf(false) }
@@ -2288,6 +2403,7 @@ private fun Dock(
                                 pinned = false,
                                 showLabelWhenFocused = true,
                                 wide = true,
+                                artwork = artwork[pkg],
                                 moving = moving,
                                 focusable = tileCanFocus,
                                 ensureVisible = if (moving) index else null,
@@ -2640,11 +2756,12 @@ private fun AppTile(
     focusable: Boolean = true,
     ensureVisible: Any? = null,
     alwaysShowLabel: Boolean = false,
+    artwork: LoadedAppArtwork? = null,
     actions: List<String>? = null,
     onAction: (Int) -> Unit = {},
     onDismissActions: () -> Unit = {},
 ) {
-    var lightEdge by remember(packageName, wide) { mutableStateOf(false) }
+    var lightEdge by remember(packageName, wide) { mutableStateOf(artwork?.lightEdge == true) }
     AppTileFrame(
         label = label,
         showLabelWhenFocused = showLabelWhenFocused,
@@ -2664,7 +2781,14 @@ private fun AppTile(
         onDismissActions = onDismissActions,
         pinnedMark = pinned,
     ) {
-        AppMark(packageName, label, wide, Modifier.fillMaxSize(), onLightEdge = { lightEdge = it })
+        AppMark(
+            packageName,
+            label,
+            wide,
+            Modifier.fillMaxSize(),
+            preloaded = artwork,
+            onLightEdge = { lightEdge = it },
+        )
     }
 }
 
@@ -2966,39 +3090,89 @@ private fun AppTileFrame(
     }
 }
 
+internal data class LoadedAppArtwork(
+    val bitmap: Bitmap? = null,
+    val banner: Boolean = false,
+    val lightEdge: Boolean = false,
+    val settled: Boolean = false,
+)
+
+internal fun loadAppArtwork(
+    pm: PackageManager,
+    packageName: String,
+    wide: Boolean,
+): LoadedAppArtwork {
+    val art = if (wide) tvBanner(pm, packageName) else null
+    val drawable = art ?: runCatching { pm.getApplicationIcon(packageName) }.getOrNull()
+    val bitmap = drawable?.let { icon ->
+        runCatching {
+            if (art != null) icon.toBitmap(492, 276) else icon.toBitmap(160, 160)
+        }.getOrNull()
+    }
+    val isBanner = art != null && bitmap != null
+    val lightEdge = if (bitmap != null && (!wide || isBanner)) {
+        artworkEdgeIsLight(bitmap.width, bitmap.height) { x, y -> bitmap.getPixel(x, y) }
+    } else {
+        false
+    }
+    return LoadedAppArtwork(
+        bitmap = bitmap,
+        banner = isBanner,
+        lightEdge = lightEdge,
+        settled = bitmap != null,
+    )
+}
+
 @Composable
 private fun AppMark(
     packageName: String,
     label: String,
     wide: Boolean,
     modifier: Modifier,
+    preloaded: LoadedAppArtwork? = null,
     onLightEdge: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
-    var image by remember(packageName, wide) { mutableStateOf<ImageBitmap?>(null) }
-    var banner by remember(packageName, wide) { mutableStateOf(false) }
-    LaunchedEffect(packageName, wide) {
-        val loaded = withContext(Dispatchers.IO) {
-            val pm = context.packageManager
-            val art = if (wide) tvBanner(pm, packageName) else null
-            val drawable = art ?: runCatching { pm.getApplicationIcon(packageName) }.getOrNull()
-            val bitmap = drawable?.let { icon ->
-                runCatching {
-                    if (art != null) icon.toBitmap(492, 276) else icon.toBitmap(160, 160)
-                }.getOrNull()
-            }
-            val isBanner = art != null && bitmap != null
-            val pixels = bitmap
-            val lightEdge = if (pixels != null && (!wide || isBanner)) {
-                artworkEdgeIsLight(pixels.width, pixels.height) { x, y -> pixels.getPixel(x, y) }
-            } else {
-                false
-            }
-            Triple(bitmap, isBanner, lightEdge)
+    var image by remember(packageName, wide, preloaded?.bitmap) {
+        mutableStateOf(preloaded?.bitmap?.asImageBitmap())
+    }
+    var banner by remember(packageName, wide, preloaded?.banner) {
+        mutableStateOf(preloaded?.banner == true)
+    }
+    var settled by remember(packageName, wide, preloaded?.settled) {
+        mutableStateOf(preloaded?.settled == true)
+    }
+    LaunchedEffect(packageName, wide, preloaded?.bitmap, preloaded?.settled) {
+        if (preloaded?.bitmap != null) {
+            image = preloaded.bitmap.asImageBitmap()
+            banner = preloaded.banner
+            settled = true
+            onLightEdge(preloaded.lightEdge)
+            return@LaunchedEffect
         }
-        image = loaded.first?.asImageBitmap()
-        banner = loaded.second
-        onLightEdge(loaded.third)
+        if (preloaded?.settled == true) {
+            image = null
+            banner = false
+            settled = true
+            onLightEdge(false)
+            return@LaunchedEffect
+        }
+        var waitMs = APPS_RETRY_START_MS
+        val deadline = SystemClock.elapsedRealtime() + APPS_READY_TIMEOUT_MS
+        while (isActive) {
+            val loaded = withContext(Dispatchers.IO) {
+                loadAppArtwork(context.packageManager, packageName, wide)
+            }
+            if (loaded.bitmap != null || SystemClock.elapsedRealtime() >= deadline) {
+                image = loaded.bitmap?.asImageBitmap()
+                banner = loaded.banner
+                settled = true
+                onLightEdge(loaded.lightEdge)
+                return@LaunchedEffect
+            }
+            delay(waitMs)
+            waitMs = (waitMs * 2).coerceAtMost(APPS_RETRY_MAX_MS)
+        }
     }
     if (image != null) {
         Image(
@@ -3007,7 +3181,7 @@ private fun AppMark(
             modifier = if (wide && !banner) modifier.padding(16.dp) else modifier,
             contentScale = if (wide && !banner) ContentScale.Fit else ContentScale.Crop,
         )
-    } else {
+    } else if (settled) {
         Box(
             modifier.background(monogramColor(packageName)),
             contentAlignment = Alignment.Center,
@@ -3022,6 +3196,8 @@ private fun AppMark(
                 ),
             )
         }
+    } else {
+        Box(modifier)
     }
 }
 

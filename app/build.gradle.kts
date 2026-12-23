@@ -12,8 +12,8 @@ android {
         applicationId = "tv.quiet.home"
         minSdk = 26
         targetSdk = 35
-        versionCode = 75
-        versionName = "1.19.1"
+        versionCode = 76
+        versionName = "1.19.2"
     }
 
     signingConfigs {

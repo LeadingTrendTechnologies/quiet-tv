@@ -54,7 +54,7 @@ fun queryTvApps(pm: PackageManager): List<TvApp> {
             val activity = info.activityInfo ?: continue
             val pkg = activity.packageName ?: continue
             if (pkg == OWN_PACKAGE || pkg in found) continue
-            val label = info.loadLabel(pm)?.toString()?.trim().orEmpty().ifBlank { pkg }
+            val label = info.loadLabel(pm)?.toString()?.trim().orEmpty()
             val installed = activity.name != ARCHIVED_ACTIVITY
             found[pkg] = TvApp(pkg, label, installed)
         }
@@ -71,6 +71,52 @@ fun tvBanner(pm: PackageManager, packageName: String): Drawable? {
     if (activityBanner != null) return activityBanner
     return runCatching { pm.getApplicationBanner(packageName) }.getOrNull()
 }
+
+/** True when PackageManager returned a real app name, not a blank or package fallback. */
+fun appLabelReady(label: String, packageName: String): Boolean {
+    val trimmed = label.trim()
+    if (trimmed.isEmpty()) return false
+    if (trimmed.equals(packageName, ignoreCase = true)) return false
+    val lastSegment = packageName.substringAfterLast('.')
+    return lastSegment.isEmpty() || !trimmed.equals(lastSegment, ignoreCase = true)
+}
+
+fun dockAppPackages(dock: List<String>): List<String> =
+    dock.filter { it != CHANNELS_DOCK_ID }.distinct()
+
+/** Every pinned dock app has a matching TvApp with a real label. Channels is ignored. */
+fun dockLabelsReady(dock: List<String>, apps: List<TvApp>?): Boolean {
+    if (apps == null) return false
+    val byPackage = apps.associateBy { it.packageName }
+    return dockAppPackages(dock).all { pkg ->
+        val app = byPackage[pkg] ?: return@all false
+        appLabelReady(app.label, pkg)
+    }
+}
+
+/** Query returned apps, and every pinned dock label is a real name. */
+fun appsQueryLooksComplete(apps: List<TvApp>?, dock: List<String>): Boolean {
+    if (apps.isNullOrEmpty()) return false
+    return dockLabelsReady(dock, apps)
+}
+
+fun displayAppLabel(label: String?, packageName: String): String {
+    val trimmed = label?.trim().orEmpty()
+    if (appLabelReady(trimmed, packageName)) return trimmed
+    if (trimmed.isNotEmpty() && !trimmed.equals(packageName, ignoreCase = true)) return trimmed
+    return packageName.substringAfterLast('.').ifBlank { packageName }
+}
+
+fun withDisplayLabels(apps: List<TvApp>): List<TvApp> {
+    return apps.map { app ->
+        val label = displayAppLabel(app.label, app.packageName)
+        if (label == app.label) app else app.copy(label = label)
+    }
+}
+
+internal const val APPS_READY_TIMEOUT_MS = 8_000L
+internal const val APPS_RETRY_START_MS = 250L
+internal const val APPS_RETRY_MAX_MS = 1_000L
 
 fun chosenChannelsApp(saved: String?, apps: List<TvApp>): TvApp? {
     val pkg = saved?.trim()?.ifBlank { null } ?: return null

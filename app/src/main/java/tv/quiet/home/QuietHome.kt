@@ -95,6 +95,8 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -2300,15 +2302,7 @@ private fun Dock(
 
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         if (!ready) {
-            androidx.compose.foundation.text.BasicText(
-                text = stringResource(R.string.loading),
-                style = TextStyle(
-                    color = Ink.copy(alpha = 0.92f),
-                    fontFamily = Inter,
-                    fontSize = 14.sp,
-                    shadow = Shadow(Color.Black.copy(0.65f), blurRadius = 8f),
-                ),
-            )
+            DockSkeleton(count = dock.size)
         } else if (dock.isEmpty()) {
             EmptyDock(onOpenLibrary, libraryFocus)
         } else {
@@ -3420,10 +3414,7 @@ private fun AppsLibrary(
                     Spacer(Modifier.height(12.dp))
                     QuietButton(stringResource(R.string.retry), onRetry)
                 }
-                apps == null -> androidx.compose.foundation.text.BasicText(
-                    text = stringResource(R.string.loading),
-                    style = TextStyle(color = InkMuted, fontFamily = Inter, fontSize = 18.sp),
-                )
+                apps == null -> LibrarySkeleton()
                 else -> {
                     val shown = matchAppQuery(query, orderTvApps(apps, dock)).shown
                     if (query.isNotBlank() && shown.isEmpty()) {
@@ -3795,6 +3786,106 @@ private fun ColumnScope.AppGrid(
                 }
             }
             Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun SkeletonBlock(
+    modifier: Modifier = Modifier,
+    shape: RoundedCornerShape,
+) {
+    val transition = rememberInfiniteTransition(label = "skeleton")
+    val slide by transition.animateFloat(
+        initialValue = -0.45f,
+        targetValue = 1.45f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1400, easing = LinearEasing),
+        ),
+        label = "skeleton-slide",
+    )
+    BoxWithConstraints(
+        modifier
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.08f)),
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .width(maxWidth * 0.45f)
+                .offset(x = maxWidth * slide)
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.16f),
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
+        )
+    }
+}
+
+@Composable
+private fun DockSkeleton(count: Int) {
+    val loading = stringResource(R.string.loading)
+    val tiles = if (count <= 0) 4 else count
+    Row(
+        Modifier
+            .semantics { contentDescription = loading }
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 40.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        repeat(tiles + 1) {
+            SkeletonBlock(
+                modifier = Modifier.size(width = DockTileWidth, height = DockTileHeight),
+                shape = DockTile,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.LibrarySkeleton() {
+    val loading = stringResource(R.string.loading)
+    BoxWithConstraints(
+        Modifier
+            .weight(1f)
+            .semantics { contentDescription = loading },
+    ) {
+        val columns = ((maxWidth / 118.dp).toInt()).coerceIn(4, 8)
+        Column(
+            Modifier.padding(top = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
+        ) {
+            repeat(2) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    repeat(columns) {
+                        Column(
+                            Modifier.width(104.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            SkeletonBlock(
+                                modifier = Modifier.size(74.dp),
+                                shape = Tile,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            SkeletonBlock(
+                                modifier = Modifier
+                                    .width(64.dp)
+                                    .height(12.dp),
+                                shape = RoundedCornerShape(6.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
